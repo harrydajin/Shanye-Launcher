@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://carcc.local/schemas/voice-tts.request.v1.schema.json",
+  "title": "POST /voice/tts request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["text"],
+  "properties": {
+    "text": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": ".*\\S.*" }
+  }
+}

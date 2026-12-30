@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://carcc.local/schemas/voice-ping.v1.schema.json",
+  "title": "POST /voice/ping response",
+  "type": "object",
+  "required": ["ok", "auth_required"],
+  "properties": {
+    "ok": { "type": "boolean", "const": true },
+    "auth_required": { "type": "boolean" },
+    "token": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "subject": { "type": "string" },
+        "plan": { "type": "string" },
+        "expires_at": { "type": "integer" }
+      }
+    },
+    "usage": { "type": "object" }
+  }
+}

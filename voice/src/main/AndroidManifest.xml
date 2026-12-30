@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- 语音识别要麦克风 -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- Android 14 起麦克风类型前台服务必须显式声明对应权限 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- 识别收音期间挂全局输出衰减（DynamicsProcessing），只压其它音乐 -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 与桌面/灵动岛/壁纸/车况桥同一签名，才能收发桌面生态 IPC 广播 -->
+    <uses-permission android:name="com.example.carlauncher.permission.ECOSYSTEM_IPC" />
+
+    <!-- AEC 参考要读桌面正在放的那首歌（U 盘/存储上的音频文件）。
+         Android 13 起细分成 READ_MEDIA_AUDIO，两个都声明，代码按版本选。 -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+
+    <!-- 桌面按包名探测/拉起本应用 -->
+    <queries>
+        <package android:name="com.example.carlauncher" />
+        <package android:name="com.autonavi.amapauto" />
+        <package android:name="com.autonavi.minimap" />
+        <!-- 首次启动扫描车机预装的系统语音，决定设置页是否加入“系统语音”分类 -->
+        <package android:name="com.syu.voice" />
+        <provider android:authorities="com.example.carlauncher.serverconfig" />
+    </queries>
+
+    <!-- 允许自建服务使用局域网 HTTP；登录会话只随当前配置的服务地址发送 -->
+    <application
+        android:name=".VoiceApplication"
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:label="语音助手"
+        android:supportsRtl="true"
+        android:usesCleartextTraffic="false"
+        android:requestLegacyExternalStorage="true"
+        android:theme="@style/Theme.Voice">
+
+        <!-- 插件协议 v1：桌面问清单时补报"语音状态"卡和当前状态 -->
+        <receiver
+            android:name=".PluginQueryReceiver"
+            android:exported="true"
+            android:permission="com.example.carlauncher.permission.ECOSYSTEM_IPC">
+            <intent-filter>
+                <action android:name="com.example.carlauncher.PLUGIN_QUERY" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 桌面进程启动时查询语音会话与壁纸音乐的联动开关 -->
+        <receiver
+            android:name=".LinkStateReceiver"
+            android:exported="true"
+            android:permission="com.example.carlauncher.permission.ECOSYSTEM_IPC">
+            <intent-filter>
+                <action android:name="com.shanoye.voice.QUERY_WALLPAPER_LINK" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 桌面点了语音卡/顶栏图标：打开语音界面 -->
+        <receiver
+            android:name=".PluginClickReceiver"
+            android:exported="true"
+            android:permission="com.example.carlauncher.permission.ECOSYSTEM_IPC">
+            <intent-filter>
+                <action android:name="com.example.carlauncher.PLUGIN_CLICK" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 语音主界面：从应用入口或语音快捷方式拉起 -->
+        <activity
+            android:name=".VoiceActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:screenOrientation="landscape"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode|density">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- 后台监听服务：桌面唤起后收音，识别出的原始文字回传桌面 -->
+        <service
+            android:name=".ListenService"
+            android:exported="true"
+            android:permission="com.example.carlauncher.permission.ECOSYSTEM_IPC"
+            android:foregroundServiceType="microphone">
+            <intent-filter>
+                <action android:name="com.shanoye.voice.LISTEN" />
+            </intent-filter>
+        </service>
+
+        <!-- 常驻唤醒词监听：亮屏启动、灭屏停止，命中后弹浮层并收音 -->
+        <service
+            android:name=".WakeService"
+            android:exported="true"
+            android:permission="com.example.carlauncher.permission.ECOSYSTEM_IPC"
+            android:foregroundServiceType="microphone">
+            <intent-filter>
+                <action android:name="com.shanoye.voice.SCREEN_ON" />
+                <action android:name="com.shanoye.voice.SCREEN_OFF" />
+            </intent-filter>
+        </service>
+
+        <!-- 播报服务：桌面执行完指令后发 SPEAK，这里播一句预录音频 -->
+        <service
+            android:name=".SpeakService"
+            android:exported="true"
+            android:permission="com.example.carlauncher.permission.ECOSYSTEM_IPC">
+            <intent-filter>
+                <action android:name="com.shanoye.voice.SPEAK" />
+            </intent-filter>
+        </service>
+
+    </application>
+</manifest>

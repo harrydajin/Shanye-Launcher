@@ -1,0 +1,13 @@
+{
+  "$schema": "carlauncher.theme/1",
+  "schemaVersion": 1,
+  "id": "follow_system",
+  "name": "跟随系统",
+  "role": "color",
+  "builtin": true,
+  "musicSkin": "classic",
+  "palette": {
+    "day":   { "bg": "#E7EDF2", "surface": "#FFFFFF", "accent": "#3B7FB5" },
+    "night": { "bg": "#070B10", "surface": "#16202B", "accent": "#6FB7EC" }
+  }
+}

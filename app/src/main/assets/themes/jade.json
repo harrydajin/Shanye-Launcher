@@ -1,0 +1,13 @@
+{
+  "$schema": "carlauncher.theme/1",
+  "schemaVersion": 1,
+  "id": "jade",
+  "name": "青碧",
+  "role": "color",
+  "builtin": true,
+  "musicSkin": "classic",
+  "palette": {
+    "day":   { "bg": "#E4EBEE", "surface": "#FFFFFF", "accent": "#0E9F6E" },
+    "night": { "bg": "#06090D", "surface": "#161D26", "accent": "#35D0A5" }
+  }
+}

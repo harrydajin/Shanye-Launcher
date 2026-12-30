@@ -1,0 +1,7 @@
+# relay 运行时依赖（Python 3.10+）
+websockets>=15
+qrcode[pil]>=8
+# 百炼 Qwen3-TTS 等 WAV 返回格式需要转码为车机可播放的 MP3
+miniaudio>=1.61,<2
+lameenc>=1.7,<2
+# 可选：TTS_PROVIDER=edge 时需要额外安装 edge-tts

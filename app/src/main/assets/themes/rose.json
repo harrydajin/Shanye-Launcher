@@ -1,0 +1,10 @@
+{
+  "$schema": "carlauncher.theme/1",
+  "schemaVersion": 1,
+  "id": "rose",
+  "name": "玫瑰",
+  "role": "color",
+  "builtin": false,
+  "musicSkin": "classic",
+  "keys": { "primary": "#C2417B", "neutral": "#8A7C84" }
+}

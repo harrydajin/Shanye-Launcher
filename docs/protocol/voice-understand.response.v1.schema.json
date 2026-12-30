@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://carcc.local/schemas/voice-understand.response.v1.schema.json",
+  "title": "POST /voice/understand response",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["status", "reply", "actions"],
+  "properties": {
+    "status": { "type": "string", "enum": ["execute", "answer", "clarify"] },
+    "reply": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": ".*\\S.*" },
+    "places": {
+      "type": "array", "minItems": 1, "maxItems": 3, "uniqueItems": true,
+      "items": { "type": "string", "minLength": 2, "maxLength": 40 }
+    },
+    "actions": {
+      "type": "array",
+      "maxItems": 3,
+      "items": {
+        "oneOf": [
+          { "$ref": "#/$defs/navigate" },
+          { "$ref": "#/$defs/simple" },
+          { "$ref": "#/$defs/open_app" },
+          { "$ref": "#/$defs/volume_set" },
+          { "$ref": "#/$defs/time" }
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "navigate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "target"],
+      "properties": {
+        "type": { "const": "navigate" },
+        "target": { "type": "string", "minLength": 1, "maxLength": 80 }
+      }
+    },
+    "simple": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "enum": ["navigate_home", "open_music", "show_apps", "home", "media_play", "media_pause", "media_next", "media_previous", "volume_up", "volume_down", "mute", "unmute"]
+        }
+      }
+    },
+    "open_app": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "target"],
+      "properties": {
+        "type": { "const": "open_app" },
+        "target": { "type": "string", "minLength": 1, "maxLength": 40 }
+      }
+    },
+    "volume_set": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "value"],
+      "properties": {
+        "type": { "const": "volume_set" },
+        "value": { "type": "integer", "minimum": 0, "maximum": 100 }
+      }
+    },
+    "time": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": { "type": { "const": "time" } }
+    }
+  }
+}

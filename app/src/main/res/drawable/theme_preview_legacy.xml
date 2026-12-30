@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp" android:height="180dp"
+    android:viewportWidth="320" android:viewportHeight="180">
+    <!-- 示意图不含地图、位置、真实账号或设备信息。 -->
+    <path android:fillColor="#182434" android:pathData="M0,0H320V180H0Z"/>
+    <path android:fillColor="#30455C" android:pathData="M10,17H188V144H10Z"/>
+    <path android:fillColor="#466180" android:pathData="M10,114L49,69L84,105L130,53L188,112V144H10Z"/>
+    <path android:fillColor="#B8D8F1" android:pathData="M103,84L130,53L155,78L133,69L128,74L120,71Z"/>
+    <path android:fillColor="#243D50" android:pathData="M10,96L69,123L146,89L188,119V144H10Z"/>
+    <path android:fillColor="#344A60" android:pathData="M195,17H310V57H195Z M195,61H310V101H195Z M195,105H310V144H195Z M10,152H310V174H10Z"/>
+    <path android:fillColor="#78C9FF" android:pathData="M216,24L227,47L216,42L205,47Z M208,81a8,8 0,1 0,16 0a8,8 0,1 0,-16 0 M205,125a11,11 0,1 0,22 0a11,11 0,1 0,-22 0"/>
+    <path android:fillColor="#E9F2FF" android:pathData="M238,30H291V34H238Z M238,40H272V43H238Z M238,76H269V82H238Z M238,86H289V89H238Z M238,119H292V123H238Z M238,129H271V132H238Z M18,158H28V168H18Z M35,158H45V168H35Z M52,158H62V168H52Z M145,162H175V165H145Z M293,158H303V168H293Z"/>
+</vector>

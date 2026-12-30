@@ -1,0 +1,13 @@
+{
+  "$schema": "carlauncher.theme/1",
+  "schemaVersion": 1,
+  "id": "ice",
+  "name": "冰蓝",
+  "role": "color",
+  "builtin": true,
+  "musicSkin": "classic",
+  "palette": {
+    "day":   { "bg": "#E3EBF3", "surface": "#FFFFFF", "accent": "#0E6EA8" },
+    "night": { "bg": "#04080E", "surface": "#111C26", "accent": "#57BDF0" }
+  }
+}

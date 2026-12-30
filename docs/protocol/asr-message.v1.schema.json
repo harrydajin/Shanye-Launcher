@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://carcc.local/schemas/asr-message.v1.schema.json",
+  "title": "/asr WebSocket text frame",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": ["t", "text"],
+      "properties": {
+        "t": { "enum": ["p", "f"] },
+        "text": { "type": "string" }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["t", "code", "msg"],
+      "properties": {
+        "t": { "const": "e" },
+        "code": { "type": "integer" },
+        "msg": { "type": "string" }
+      }
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+package com.example.carlauncher.ui
+
+/** 保持外部跳转所使用的分类编号不变，常用页只提供导航。 */
+internal object SettingsIndex {
+    const val COMMON = 7
+    data class Entry(val tab: Int, val sub: Int, val name: String, val detail: String, val terms: String = "")
+    private val entries = listOf(
+        Entry(1, 0, "桌面布局", "图标、字号和卡片位置", "字体 大小 版式 编辑"),
+        Entry(2, 0, "壁纸管理", "日间、夜间和动态壁纸", "背景 图片 照片 视频"),
+        Entry(4, 1, "语音助手", "唤醒词和开机启动", "小野 语音识别 回声消除"),
+        Entry(3, 2, "音乐卡片", "音乐应用和播放方式", "音源 封面 唱臂"),
+        Entry(3, 1, "导航卡片", "地图和导航显示", "高德 百度"),
+        Entry(2, 1, "桌面主题", "配色和外观样式", "颜色 导入 深色"),
+        Entry(1, 1, "底栏", "常用应用和快捷操作", "dock 底部"),
+        Entry(1, 2, "顶栏", "状态图标和性能数据", "cpu 内存 gpu ram 运行中"),
+        Entry(5, 0, "山野工具", "灵动岛、语音、壁纸和车况桥", "安装 更新 语音 车况 OBD ELM327 BLE"),
+        Entry(0, 0, "账号", "登录和云端服务", "云端 账户 额度 api key ai 注销"),
+        Entry(3, 0, "应用容器", "默认应用和启动方式", "分屏 虚拟屏幕"),
+        Entry(2, 2, "歌词", "桌面歌词设置"),
+        Entry(2, 3, "屏幕", "显示与亮度", "夜间"),
+        Entry(4, 0, "系统", "默认桌面和通知使用权", "车机 网络 权限"),
+        Entry(4, 2, "插件", "插件管理", "插件 刷新 管理"),
+        Entry(6, 0, "本机信息", "设备和权限", "root 关于桌面"),
+        Entry(6, 1, "设备适配", "车机兼容性"),
+        Entry(6, 2, "更新", "桌面版本和更新渠道", "升级 检查"),
+        Entry(6, 3, "配置管理", "备份、导入和恢复", "导出 重置 回滚"),
+        Entry(1, 0, "此壁纸显示桌面时钟", "仅在山野动态壁纸使用中可调", "双时钟 隐藏时间"),
+        Entry(1, 0, "极简桌面", "轻点空白处显示或隐藏卡片", "隐藏卡片"),
+        Entry(1, 0, "编辑页面布局", "移动、缩放或移除桌面组件", "时钟"),
+        Entry(4, 1, "开机自动启动", "桌面启动或亮屏时自动开启唤醒", "语音 开机 自启"),
+        Entry(3, 2, "音乐应用", "选择默认的播放器", "默认音源")
+    )
+
+    fun find(query: String): List<Entry> {
+        val words = query.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (words.isEmpty()) return entries.take(8)
+        return entries.filter { entry ->
+            val text = listOf(entry.name, entry.detail, entry.terms).joinToString(" ")
+            words.all { text.contains(it, ignoreCase = true) }
+        }.sortedByDescending { it.name.contains(query.trim(), ignoreCase = true) }
+    }
+}

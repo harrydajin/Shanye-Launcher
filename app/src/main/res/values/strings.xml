@@ -1,0 +1,5 @@
+<resources>
+    <!-- 应用显示名。包名仍是 com.example.carlauncher，换应用名不影响已装数据 -->
+    <string name="app_name">山野桌面</string>
+    <string name="backgate_desc">让返回键始终归桌面处理，避免被容器里的地图应用抢走</string>
+</resources>

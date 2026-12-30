@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://carcc.local/schemas/service-config.v1.schema.json",
+  "title": "CarLauncher service config wire (shared provider /config)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "mode", "voiceBase", "contentBase", "geoBase", "releaseBase", "voiceToken", "updatedAt"],
+  "properties": {
+    "version": { "const": 1 },
+    "mode": { "type": "string", "enum": ["official", "custom", "offline"] },
+    "voiceBase": { "type": "string" },
+    "contentBase": { "type": "string" },
+    "geoBase": { "type": "string" },
+    "releaseBase": { "type": "string" },
+    "voiceToken": { "type": "string" },
+    "updatedAt": { "type": "integer", "minimum": 0 }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "$schema": "carlauncher.theme/1",
+  "schemaVersion": 1,
+  "id": "amber",
+  "name": "琥珀",
+  "role": "color",
+  "builtin": true,
+  "musicSkin": "classic",
+  "palette": {
+    "day":   { "bg": "#F2E9DE", "surface": "#FFFFFF", "accent": "#B86A0C" },
+    "night": { "bg": "#0A0805", "surface": "#1F1811", "accent": "#F6B14A" }
+  }
+}

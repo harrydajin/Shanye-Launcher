@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- 灵动岛是系统级悬浮胶囊，需要"显示在其他应用上层" -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- 常驻悬浮窗服务按前台服务运行，开机/更新后系统才允许恢复 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- 开机后自动恢复常驻胶囊 -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- 与桌面同签名：允许向桌面发送状态/命令，并接收桌面发来的插件协议广播 -->
+    <uses-permission android:name="com.example.carlauncher.permission.ECOSYSTEM_IPC" />
+
+    <!-- 只有同签名的桌面宿主才能请求拉起灵动岛常驻服务（开机自启/桌面恢复时用） -->
+    <permission
+        android:name="com.shanoye.island.permission.BOOT_START"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="com.shanoye.island.permission.BOOT_START" />
+
+    <queries>
+        <package android:name="com.example.carlauncher" />
+    </queries>
+
+    <application
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Island">
+
+        <!-- 桌面入口：只作为后台应用显示胶囊，不进入设置页 -->
+        <activity
+            android:name=".IslandLaunchActivity"
+            android:exported="true"
+            android:screenOrientation="landscape"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity="">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- 插件设置界面：只由胶囊设置入口/插件卡片/通知等应用内显式打开 -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density">
+        </activity>
+
+        <!-- 仅同签名桌面可拉起：透明代理界面，用于开机时把灵动岛进程带起来后立即退出 -->
+        <activity
+            android:name=".BootProxyActivity"
+            android:exported="true"
+            android:permission="com.shanoye.island.permission.BOOT_START"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity="" />
+
+        <!-- 顶部灵动岛悬浮窗服务 -->
+        <service
+            android:name=".DynamicIslandService"
+            android:exported="true"
+            android:permission="com.shanoye.island.permission.BOOT_START"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="顶部灵动岛悬浮窗：显示时间天气、媒体歌词与插件实时活动" />
+        </service>
+
+        <!-- 插件协议 v1：桌面问清单时补报"灵动岛"组件卡并确保服务运行 -->
+        <receiver
+            android:name=".PluginQueryReceiver"
+            android:exported="true"
+            android:permission="com.example.carlauncher.permission.ECOSYSTEM_IPC">
+            <intent-filter>
+                <action android:name="com.example.carlauncher.PLUGIN_QUERY" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 桌面点了灵动岛卡片/插件入口：打开本插件设置 -->
+        <receiver
+            android:name=".PluginClickReceiver"
+            android:exported="true"
+            android:permission="com.example.carlauncher.permission.ECOSYSTEM_IPC">
+            <intent-filter>
+                <action android:name="com.example.carlauncher.PLUGIN_CLICK" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 桌面开机/恢复插件时按「开机自启」配置唤醒灵动岛 -->
+        <receiver
+            android:name=".PluginBootReceiver"
+            android:exported="true"
+            android:permission="com.example.carlauncher.permission.ECOSYSTEM_IPC">
+            <intent-filter>
+                <action android:name="com.example.carlauncher.PLUGIN_BOOT" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 桌面插件管理页切换「开机自启」：同步到插件偏好 -->
+        <receiver
+            android:name=".PluginConfigReceiver"
+            android:exported="true"
+            android:permission="com.example.carlauncher.permission.ECOSYSTEM_IPC">
+            <intent-filter>
+                <action android:name="com.example.carlauncher.PLUGIN_CONFIG" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 开机/更新后自动恢复服务（需已开启、已授权悬浮窗且未关闭开机自启）。
+             非导出也能接收系统发出的开机/包替换广播，同时挡住其他应用伪造这些 action。 -->
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
+
+    </application>
+</manifest>

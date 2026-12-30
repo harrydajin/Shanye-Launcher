@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://carcc.local/schemas/release-manifest.v1.schema.json",
+  "title": "/car/version.json and /car/channels/<channel>/version.json",
+  "type": "object",
+  "required": ["versionCode", "versionName", "url", "sha256"],
+  "properties": {
+    "versionCode": { "type": "integer", "minimum": 1 },
+    "versionName": { "type": "string", "minLength": 1 },
+    "url": { "type": "string", "minLength": 1 },
+    "size": { "type": "integer", "minimum": 1 },
+    "sha256": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" },
+    "note": { "type": "string" },
+    "publishedAt": { "type": "string" }
+  }
+}

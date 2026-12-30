@@ -1,0 +1,295 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- 同签名插件允许桌面直接拉起其常驻前台服务（开机自启兜底） -->
+    <uses-permission android:name="com.shanoye.island.permission.BOOT_START" />
+    <!-- 不是为了联网：Android 10 上枚举网卡（NetworkInterface.getNetworkInterfaces）
+         要有 INTERNET 这个 normal 权限，否则返回的列表是空的，
+         无线调试那页就永远显示"未联网"。不弹任何授权框。 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.BLUETOOTH" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
+    <!-- 灵动岛控制页：媒体音量 / 屏幕亮度 -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
+    <!-- Android 12+ 读取蓝牙连接状态/连接车机蓝牙所需的运行时权限 -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- 语音报地名时桌面多半在后台（用户看着高德），要拿一次坐标做本地优先
+         排序；Android 10 起没有这条就只拿到空。拿不到还有上次的缓存兜着。 -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <!-- 全局分屏球：挂在整个系统之上，任何应用全屏时都能点开分屏 -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- 标准容器无 Root 路径所需：在部分 ROM 上本应用可能被授予平台级权限。
+         普通未授权设备上系统仍会拒绝，不会因此获得额外能力；声明出来只是让
+         确实获得系统授权的 ROM 上 checkSelfPermission 能返回已授予。 -->
+    <uses-permission android:name="android.permission.INTERNAL_SYSTEM_WINDOW" />
+    <uses-permission android:name="android.permission.INJECT_EVENTS" />
+    <uses-permission android:name="android.permission.CAPTURE_VIDEO_OUTPUT" />
+
+    <!-- 小部件宿主：第三方桌面要往自己的视图里嵌 AppWidget，必须有这条。
+         正常途径是让用户在系统设置里给本应用授权；车机上有 root，改用
+         appwidget grantbind 一次性授权，见 WidgetHost.grant()。
+         权限声明不能省，没声明的话连 bind 这一步都进不去，grantbind 也白授。 -->
+    <uses-permission android:name="android.permission.BIND_APPWIDGET" />
+
+    <!-- Android 11+ 包可见性：按包名拉起/探测各家的地图，缺一行那家就"看不见" -->
+    <queries>
+        <package android:name="com.autonavi.amapauto" />
+        <package android:name="com.autonavi.amapautp" />
+        <package android:name="com.autonavi.amapauto.car" />
+        <package android:name="com.autonavi.minimap" />
+        <package android:name="com.baidu.naviauto" />
+        <package android:name="com.baidu.navi" />
+        <package android:name="com.baidu.BaiduMap" />
+        <package android:name="com.tencent.map" />
+        <!-- 桌面壁纸设置页检测/拉起 Wallpaper Engine（系统动态壁纸） -->
+        <package android:name="io.wallpaperengine.weclient" />
+        <!-- 自研 3D 动态壁纸（山野动态壁纸） -->
+        <package android:name="com.example.carwallpaper" />
+        <!-- 车机系统服务与厂商设置：只在对应包存在时才启用适配器 -->
+        <package android:name="com.syu.ms" />
+        <package android:name="com.syu.settings" />
+        <package android:name="com.dofun.carsetting" />
+        <package android:name="com.dofun.dofunweather.main" />
+        <!-- 可选生态组件 -->
+        <package android:name="com.shanoye.voice" />
+        <package android:name="com.shanoye.island" />
+        <package android:name="com.shanoye.obdbridge" />
+        <!-- 通用桌面应用与小部件枚举（Android 11+ 包可见性） -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <!-- 枚举能播放音频文件的音乐应用，用于灵动岛自动发现新音源 -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="audio/*" />
+        </intent>
+        <!-- 枚举声明 MediaBrowserService 的音乐应用 -->
+        <intent>
+            <action android:name="android.media.browse.MediaBrowserService" />
+        </intent>
+        <!-- 枚举小部件 provider 需要能看到 AppWidget 广播 -->
+        <intent>
+            <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+        </intent>
+        <!-- 桌面插件协议：插件接收器声明这条 action，桌面才能发现它（Android 11+） -->
+        <intent>
+            <action android:name="com.example.carlauncher.PLUGIN_QUERY" />
+        </intent>
+    </queries>
+
+    <!-- U 盘音乐：要枚举挂载点里的音频文件。Android 10 上这条 + requestLegacyExternalStorage
+         就能读二级存储（U 盘）；root 可用时启动阶段会静默授一次，不弹框。 -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+    <!-- 导出/导入配置要写 /sdcard/CarLauncher，Android 10 上仍可按 legacy 模式申请 -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
+
+    <!-- 在线更新：没有 root 时要把下载好的包交给系统安装器 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- 应用页长按卸载：ACTION_DELETE 在 Android 10（API 29）起要求调用方持有这条权限，
+         缺了系统会静默拒绝 —— 卸载框不出来，日志里是
+         "UninstallerActivity: Uid xxx does not have REQUEST_DELETE_PACKAGES"。
+         注意权限名是复数 PACKAGES（Manifest.permission.REQUEST_DELETE_PACKAGES），
+         写成单数会变成一条不存在的自定义权限，等于没声明。 -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+
+    <!-- 调试推流：声音优先走 AudioPlaybackCapture（录线路声，不需要这条），
+         但被录的应用可以用 allowAudioPlaybackCapture=false 关掉自己，
+         这时回退麦克风，就要这条。语音识别已拆到独立语音 APK，桌面不再收音。 -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <!-- 只允许同签名生态应用（山野壁纸）发送动态壁纸模式广播 -->
+    <permission
+        android:name="com.example.carlauncher.permission.LIVE_WALLPAPER"
+        android:protectionLevel="signature" />
+
+    <!-- 同签名生态应用之间的 IPC 边界：语音、灵动岛、壁纸、车况桥、同签名插件 -->
+    <permission
+        android:name="com.example.carlauncher.permission.ECOSYSTEM_IPC"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="com.example.carlauncher.permission.ECOSYSTEM_IPC" />
+
+    <!-- 允许自建服务使用局域网 HTTP；登录会话只随当前配置的服务地址发送 -->
+    <application
+        android:name=".CarApp"
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:requestLegacyExternalStorage="true"
+        android:supportsRtl="true"
+        android:usesCleartextTraffic="false"
+        android:theme="@style/Theme.CarLauncher">
+
+        <!-- 更新包从 cacheDir 交给系统安装器（无 root 时的兜底路径） -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
+        <!-- 仅向同签名生态独立 APK 提供只读服务端基地址 -->
+        <provider
+            android:name=".net.ServerConfigProvider"
+            android:authorities="com.example.carlauncher.serverconfig"
+            android:exported="true"
+            android:permission="com.example.carlauncher.permission.ECOSYSTEM_IPC" />
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:windowSoftInputMode="adjustNothing"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
+            android:theme="@style/Theme.CarLauncher">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- 山野壁纸切场景后通知桌面重新启用系统动态壁纸模式 -->
+        <receiver
+            android:name=".data.LiveWallpaperModeReceiver"
+            android:exported="true"
+            android:permission="com.example.carlauncher.permission.LIVE_WALLPAPER">
+            <intent-filter>
+                <action android:name="com.example.carlauncher.action.ENABLE_SYSTEM_LIVE" />
+                <action android:name="com.example.carlauncher.action.DISABLE_SYSTEM_LIVE" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 自由窗口的透明锚点：只用来把 freeform 栈建出来并定好尺寸，
+             避免"自由窗口先全屏闪一下"。不能有界面，也不能进最近任务。 -->
+        <activity
+            android:name=".FreeformAnchor"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:resizeableActivity="true"
+            android:taskAffinity="com.example.carlauncher.ffanchor"
+            android:launchMode="singleInstance"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- 跨屏启动检测探针：透明无动画，读取自身实际所在 displayId 后立即关闭 -->
+        <activity
+            android:name=".ui.CrossDisplayProbeActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:resizeableActivity="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- 分屏右半边的音乐控制面板（独立 Activity，避开 home task 的 bounds 坑） -->
+        <activity
+            android:name=".ui.MusicPaneActivity"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:resizeableActivity="true"
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode|density"
+            android:theme="@style/Theme.CarLauncher" />
+
+
+        
+        <!-- 虚拟屏分屏：左导航 + 右音乐，全程只有一个全屏 Activity，
+             不依赖系统 split-screen（车机把该能力关掉了也照样能用） -->
+        <activity
+            android:name=".ui.VirtualSplitActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:excludeFromRecents="true"
+            android:screenOrientation="landscape"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
+            android:theme="@style/Theme.CarLauncher" />
+
+        
+        <!-- 麦克风浮层的系统级宿主：全屏高德/视频之上也要能看见 -->
+        <service
+            android:name=".service.MicVoiceOverlayService"
+            android:exported="false" />
+
+        <!-- 导航目的地候选卡片：多条结果时让用户先选一个再规划 -->
+        <service
+            android:name=".service.NavPickOverlayService"
+            android:exported="false" />
+
+        
+        <!-- 音乐浮窗：导航全屏时贴在右边的音乐遥控面板 -->
+        <service
+            android:name=".service.MusicPanelService"
+            android:exported="false" />
+
+        <!-- 导航状态采集：读高德导航通知，喂给主页。需要在系统设置里授权"通知使用权" -->
+        <service
+            android:name=".service.NavNotificationListener"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <!-- 桌面守护：独立进程盯着主进程活没活，被系统/驱动打死时把桌面拉回来。
+             单独进程是关键——vold 卸载 U 盘时只 SIGTERM "开着卷上文件"的那个进程，
+             守护进程不碰 U 盘，能活下来收拾现场 -->
+        <service
+            android:name=".service.LauncherGuardService"
+            android:exported="false"
+            android:process=":guard"
+            android:stopWithTask="false" />
+
+    <!-- 灵动岛插件的数据桥：只收发同签名生态广播，未安装插件时保持沉默 -->
+        <receiver
+            android:name=".plugin.IslandHostReceiver"
+            android:exported="true"
+            android:permission="com.example.carlauncher.permission.ECOSYSTEM_IPC">
+            <intent-filter>
+                <action android:name="com.example.carlauncher.ISLAND_HELLO" />
+                <action android:name="com.example.carlauncher.ISLAND_ACTION" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 开机/桌面更新后按插件管理页的「开机自启」配置唤醒插件。
+             非导出也能接收系统（UID 1000）发出的开机/包替换广播，同时挡住其他应用伪造这些 action。 -->
+        <receiver
+            android:name=".plugin.PluginBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
+
+    </application>
+</manifest>
+
+

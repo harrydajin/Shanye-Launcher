@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 读取系统输出混音的能量做壁纸音频频谱（不保存声音） -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- 与山野桌面同签名，才允许向桌面发送动态壁纸模式广播 -->
+    <uses-permission android:name="com.example.carlauncher.permission.LIVE_WALLPAPER" />
+    <!-- 读取桌面共享配置、接收桌面同步开关需要生态 IPC 权限 -->
+    <uses-permission android:name="com.example.carlauncher.permission.ECOSYSTEM_IPC" />
+
+    <uses-feature
+        android:name="android.software.live_wallpaper"
+        android:required="false" />
+
+    <queries>
+        <!-- 读取山野桌面共享的服务端配置；桌面未安装时回退构建默认地址 -->
+        <provider android:authorities="com.example.carlauncher.serverconfig" />
+    </queries>
+
+    <!-- 允许自建服务使用局域网 HTTP；登录会话只随当前配置的服务地址发送 -->
+    <application
+        android:allowBackup="false"
+        android:hardwareAccelerated="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:supportsRtl="true"
+        android:theme="@style/AppTheme"
+        android:usesCleartextTraffic="false">
+
+        <activity
+            android:name=".WallpaperPreviewActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:screenOrientation="landscape">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".WallpaperDetailActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:screenOrientation="landscape" />
+
+        <service
+            android:name=".MountainWallpaperService"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_WALLPAPER">
+            <intent-filter>
+                <action android:name="android.service.wallpaper.WallpaperService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.wallpaper"
+                android:resource="@xml/mountain_wallpaper" />
+        </service>
+
+        <provider
+            android:name=".SceneStateProvider"
+            android:authorities="com.example.carwallpaper.state"
+            android:exported="true"
+            android:permission="com.example.carlauncher.permission.ECOSYSTEM_IPC" />
+
+        <!-- 桌面关闭动态壁纸时同步「启用壁纸」开关；只接受同签名桌面广播 -->
+        <receiver
+            android:name=".WallpaperEnabledReceiver"
+            android:exported="true"
+            android:permission="com.example.carlauncher.permission.ECOSYSTEM_IPC">
+            <intent-filter>
+                <action android:name="com.example.carwallpaper.action.SET_ENABLED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

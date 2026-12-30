@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://carcc.local/schemas/wallpaper-catalog.v1.schema.json",
+  "title": "/car/wallpapers/catalog.json",
+  "type": "object",
+  "required": ["wallpapers"],
+  "properties": {
+    "wallpapers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "url", "sha256", "size"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" },
+          "title": { "type": "string" },
+          "description": { "type": "string" },
+          "url": { "type": "string", "minLength": 1 },
+          "previewUrl": { "type": "string" },
+          "kind": { "type": "string" },
+          "sha256": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" },
+          "size": { "type": "integer", "minimum": 1 },
+          "category": { "type": "string" }
+        }
+      }
+    }
+  }
+}

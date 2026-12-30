@@ -1,0 +1,13 @@
+{
+  "$schema": "carlauncher.theme/1",
+  "schemaVersion": 1,
+  "id": "clay",
+  "name": "赤陶",
+  "role": "color",
+  "builtin": true,
+  "musicSkin": "classic",
+  "palette": {
+    "day":   { "bg": "#F3E8E3", "surface": "#FFFFFF", "accent": "#B03A2C" },
+    "night": { "bg": "#0B0606", "surface": "#221413", "accent": "#FF8172" }
+  }
+}

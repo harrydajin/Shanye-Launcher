@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 黑色胶囊，呼应顶部灵动岛 -->
+    <path
+        android:fillColor="#10141C"
+        android:pathData="M33,40 h42 a14,14 0 0 1 0,28 h-42 a14,14 0 0 1 0,-28 z" />
+    <!-- 左侧活动点 -->
+    <path
+        android:fillColor="#35D0A5"
+        android:pathData="M42,54 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0" />
+    <!-- 右侧律动/信息条 -->
+    <path
+        android:pathData="M53,50 v8"
+        android:strokeColor="#EAF6F1"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M60,47 v14"
+        android:strokeColor="#EAF6F1"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M67,51.5 v5"
+        android:strokeColor="#EAF6F1"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round" />
+</vector>

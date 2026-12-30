@@ -1,0 +1,40 @@
+{$CARCLOUD_DOMAIN} {
+    header {
+        X-Content-Type-Options nosniff
+        Referrer-Policy no-referrer
+        -Server
+    }
+    @asr path /asr
+    handle @asr {
+        reverse_proxy relay:8898
+    }
+    @api path /voice/understand /voice/tts /voice/ping /auth/qr/* /auth/login /auth/logout /auth/verify
+    handle @api {
+        reverse_proxy relay:8896
+    }
+    handle /geo {
+        route {
+            forward_auth relay:8896 {
+                uri /auth/verify
+            }
+            reverse_proxy geo:8897 {
+                header_up -X-CarCloud-Token
+                header_up -Authorization
+                header_up -Cookie
+            }
+        }
+    }
+    handle /car/* {
+        route {
+            forward_auth relay:8896 {
+                uri /auth/verify
+            }
+            uri strip_prefix /car
+            root * /srv/car
+            file_server {
+                hide .git .env *.key *.pem *.db
+            }
+        }
+    }
+    respond 404
+}

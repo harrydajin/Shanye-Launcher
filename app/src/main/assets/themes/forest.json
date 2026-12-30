@@ -1,0 +1,13 @@
+{
+  "$schema": "carlauncher.theme/1",
+  "schemaVersion": 1,
+  "id": "forest",
+  "name": "森林",
+  "role": "color",
+  "builtin": false,
+  "musicSkin": "classic",
+  "palette": {
+    "day":   { "bg": "#E8EFE6", "surface": "#FFFFFF", "accent": "#3F7D3A" },
+    "night": { "bg": "#060A07", "surface": "#131C14", "accent": "#72C46B" }
+  }
+}

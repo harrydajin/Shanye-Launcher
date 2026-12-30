@@ -1,0 +1,13 @@
+{
+  "$schema": "carlauncher.theme/1",
+  "schemaVersion": 1,
+  "id": "violet",
+  "name": "暮紫",
+  "role": "color",
+  "builtin": true,
+  "musicSkin": "classic",
+  "palette": {
+    "day":   { "bg": "#EBE6F2", "surface": "#FFFFFF", "accent": "#6E3FC8" },
+    "night": { "bg": "#07050C", "surface": "#1A1424", "accent": "#B58CFF" }
+  }
+}

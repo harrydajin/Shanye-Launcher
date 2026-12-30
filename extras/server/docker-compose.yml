@@ -1,0 +1,45 @@
+services:
+  relay:
+    build: .
+    restart: unless-stopped
+    env_file: [./carcloud.env]
+    environment:
+      ENABLE_TLS: "0"
+      CARCLOUD_BIND: 0.0.0.0
+      CARCLOUD_TOKEN_DB: /data/tokens.db
+      CARCLOUD_PUBLIC_BASE_URL: https://${CARCLOUD_DOMAIN:?配置 .env 中的 CARCLOUD_DOMAIN}
+      AMAP_KEY: ${AMAP_KEY:-}
+    volumes:
+      - ./data:/data
+    networks: [services]
+  geo:
+    build: .
+    restart: unless-stopped
+    command: ["python", "geo.py"]
+    environment:
+      CARCLOUD_BIND: 0.0.0.0
+      AMAP_KEY: ${AMAP_KEY:-}
+      GEO_PORT: "8897"
+      # Only Caddy can expose /geo. Never publish the geo port directly.
+      GEO_AUTH_AT_GATEWAY: "1"
+    networks: [services]
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [relay, geo]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      CARCLOUD_DOMAIN: ${CARCLOUD_DOMAIN:?配置 .env 中的 CARCLOUD_DOMAIN}
+    volumes:
+      - ./Caddyfile.example:/etc/caddy/Caddyfile:ro
+      - ./release:/srv/car:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [services]
+networks:
+  services: {}
+volumes:
+  caddy_data:
+  caddy_config:

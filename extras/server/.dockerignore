@@ -1,0 +1,11 @@
+*
+!Dockerfile
+!requirements.txt
+!relay.py
+!geo.py
+!qr_login.py
+!service_health.py
+!upstream.py
+!token_store.py
+!token_admin.py
+!tts_providers.py

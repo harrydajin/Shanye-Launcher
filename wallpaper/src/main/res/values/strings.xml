@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">山野壁纸</string>
+    <string name="wallpaper_desc">基于场景渲染引擎的动态壁纸，随日出日落自动过渡日夜</string>
+</resources>
