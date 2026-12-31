@@ -1,5 +1,7 @@
 package com.example.carwallpaper
 
+import com.shanye.scene.SceneArchive
+
 import android.graphics.SurfaceTexture
 import android.media.MediaCodec
 import android.media.MediaCodecInfo

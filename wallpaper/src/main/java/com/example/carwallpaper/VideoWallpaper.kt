@@ -1,5 +1,7 @@
 package com.example.carwallpaper
 
+import com.shanye.scene.SceneArchive
+
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import java.io.File
@@ -13,17 +15,8 @@ import kotlin.math.roundToInt
  * 全程不经过 CPU 像素拷贝。
  */
 object VideoWallpaper {
-    private val VIDEO_EXTS = setOf("mp4", "m4v", "mov", "mkv", "webm", "3gp")
-
-    fun fileExtension(path: String?): String {
-        if (path.isNullOrBlank()) return ""
-        val name = path.substringAfterLast('/').substringBefore('?').substringBefore('#')
-        val dot = name.lastIndexOf('.')
-        if (dot <= 0 || dot == name.length - 1) return ""
-        return name.substring(dot + 1).lowercase()
-    }
-
-    fun hasVideoExtension(path: String?) = fileExtension(path) in VIDEO_EXTS
+    fun fileExtension(path: String?) = SceneArchive.fileExtension(path)
+    fun hasVideoExtension(path: String?) = SceneArchive.hasVideoExtension(path)
     fun isVideoPath(path: String?) = hasVideoExtension(path) || SceneArchive.videoRange(path) != null
     fun isVideoFile(file: File?) = file != null && file.isFile && isVideoPath(file.absolutePath)
 

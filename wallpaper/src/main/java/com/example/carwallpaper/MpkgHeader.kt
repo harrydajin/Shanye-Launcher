@@ -1,5 +1,7 @@
 package com.example.carwallpaper
 
+import com.shanye.scene.SceneArchive
+
 import java.io.File
 
 internal object MpkgHeader {
@@ -7,11 +9,7 @@ internal object MpkgHeader {
         SceneArchive(file).use { pack ->
             val video = pack.video()
             if (video == null) {
-                val plan = SceneGraph.read(pack)
-                val data = requireNotNull(pack.bytes(plan.layers.first().texture,32 * 1024 * 1024)) {
-                    "未找到可读取的主纹理"
-                }
-                SceneTexture.decode(data)
+                pack.validateScene()
             } else {
                 require(video.length > 1024) { "视频不完整" }
                 val reader = android.media.MediaMetadataRetriever()

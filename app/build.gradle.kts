@@ -43,8 +43,8 @@ android {
         applicationId = "com.example.carlauncher"
         minSdk = 26          // 7862 / Android 10 起步
         targetSdk = 34
-        versionCode = 499
-        versionName = "0.7.43"
+        versionCode = 500
+        versionName = "0.7.44"
         // 只留 arm64：车机是 aarch64，Vosk 四个架构的 so 全带上多出 26MB，
         // 砍掉 armeabi-v7a/x86/x86_64 后 APK 少一大半
         ndk { abiFilters += listOf("arm64-v8a") }

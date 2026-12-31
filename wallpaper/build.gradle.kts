@@ -39,8 +39,8 @@ android {
         applicationId = "com.example.carwallpaper"
         minSdk = 29
         targetSdk = 34
-        versionCode = 71
-        versionName = "0.2.71"
+        versionCode = 82
+        versionName = "0.2.82"
     }
 
     signingConfigs {
@@ -97,6 +97,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":scene-engine"))
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }

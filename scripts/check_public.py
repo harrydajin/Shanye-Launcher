@@ -3,13 +3,14 @@ import io
 import ipaddress
 from pathlib import Path
 import re
+import struct
 import subprocess
 import sys
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 SELF = Path(__file__).relative_to(ROOT).as_posix()
-MODULES = {"app", "voice", "island", "wallpaper", "obdbridge"}
+MODULES = {"app", "voice", "island", "wallpaper", "obdbridge", "scene-engine"}
 EXAMPLES = {"extras/server/.env.example", "extras/server/carcloud.env.example",
             "keystore.properties.example"}
 NEVER = ("audiolink", "carcast", "carremote", "carcloud_cert", "libaikit", "aikit.aar",
@@ -30,6 +31,37 @@ CONFIG = re.compile(rb"(?im)^[ \t]*(?:storePassword|keyPassword|[\w.]*API_?KEY|[
 PUBLISH = re.compile(rb"(?i)(?:getProperty|gradleProperty|getenv)\(\s*['\"]"
                      rb"(?:serverBase|voiceApiToken|xf\.|ivw\.|CARCLOUD_SERVER)")
 MAX_ENTRY = 160 * 1024 * 1024
+
+
+def annotation_string_refs(data, match):
+    """D8 can emit adjacent VALUE_STRING references that look like a dotted IP.
+
+    Only skip complete runs of in-bounds references in the annotation section.
+    All string literals, other sections and unrecognised DEX layouts stay scanned.
+    """
+    if not data.startswith(b"dex\n") or len(data) < 112 or data[7] != 0:
+        return False
+    size, header, endian = struct.unpack_from("<III", data, 32)
+    if size != len(data) or header != 112 or endian != 0x12345678:
+        return False
+    table, count, ids = struct.unpack_from("<III", data, 52)
+    if not (112 <= table <= size - 4 and 112 <= ids <= size - count * 4):
+        return False
+    entries, = struct.unpack_from("<I", data, table)
+    if not 1 <= entries <= min(64, (size - table - 4) // 12):
+        return False
+    sections = list(struct.iter_unpack("<HHII", data[table + 4:table + 4 + 12 * entries]))
+    offsets = [row[3] for row in sections] + [size]
+    if offsets != sorted(set(offsets)):
+        return False
+    # A two-byte string index is preceded by 0x37, the ASCII digit 7.
+    start, end = match.span()
+    stop = start + ((end - start + 2) // 3) * 3
+    if not any(kind == 0x2004 and offset <= start < stop <= offsets[i + 1]
+               for i, (kind, _, _, offset) in enumerate(sections)):
+        return False
+    return all(tag == 0x37 and index < count
+               for tag, index in struct.iter_unpack("<BH", data[start:stop]))
 
 
 def scan(name, data, errors, depth=0):
@@ -79,12 +111,14 @@ def scan(name, data, errors, depth=0):
             errors.add((name, "nonempty secret or host setting"))
     if low.endswith("meta-inf/manifest.mf"):
         data = re.sub(rb"(?im)^Created-By: [0-9.]+ ", b"Created-By: ", data)
-    for value in IP.findall(data):
+    for match in IP.finditer(data):
         try:
-            ip = ipaddress.ip_address(value.decode())
+            ip = ipaddress.ip_address(match.group().decode())
         except ValueError:
             continue
         if ip.is_global and not ip.is_multicast:
+            if low.endswith(".dex") and annotation_string_refs(data, match):
+                continue
             errors.add((name, "public IPv4 literal"))
             break
 

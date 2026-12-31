@@ -1,5 +1,7 @@
 package com.example.carwallpaper
 
+import com.shanye.scene.SceneArchive
+
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.WallpaperManager

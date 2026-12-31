@@ -1,5 +1,7 @@
 package com.example.carwallpaper
 
+import com.shanye.scene.SceneArchive
+
 import java.io.File
 
 /**
@@ -84,7 +86,8 @@ object SceneCapabilities {
                 usesTimeOfDay = time,
                 supportsCarNight = hasProperties && CAR_NIGHT.containsMatchIn(text),
                 supportsCarTimeOfDay = time || (hasProperties && CAR_TIME_OF_DAY.containsMatchIn(text)),
-                audioReactive = audio
+                audioReactive = audio || "Bar Count" in text || "audioamount" in text ||
+                    "audioresponsive" in text.lowercase(),
             )
         }
     }

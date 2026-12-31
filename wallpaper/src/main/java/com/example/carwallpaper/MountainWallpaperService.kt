@@ -159,6 +159,7 @@ class MountainWallpaperService : WallpaperService() {
         private var width: Int,
         private var height: Int,
     ) : Thread("CarWallpaperRender") {
+        private val frameClock = SceneFrameClock(applicationContext)
         @Volatile private var running = true
         @Volatile private var visible = true
         @Volatile private var pendingWidth = width
@@ -636,6 +637,7 @@ class MountainWallpaperService : WallpaperService() {
                                 directSceneMirrorDue = true
                             }
                         }
+                        if (lib.pacedScene) frameClock.beforeSwap(display,windowSurface)
                         EGL14.eglSwapBuffers(display, windowSurface)
                         genericDrawnDirect = true
                         genericFrameReady = true
@@ -721,6 +723,8 @@ class MountainWallpaperService : WallpaperService() {
                     GLES20.glDisableVertexAttribArray(aUv)
                     GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
                     GLES20.glUseProgram(0)
+                    if (!loadedVideo && transStartElapsed == 0L && lib.pacedScene)
+                        frameClock.beforeSwap(display,windowSurface)
                     EGL14.eglSwapBuffers(display, windowSurface)
                     maybePublishCompositeMirror(g)
                     genericFrameReady = true
@@ -731,16 +735,19 @@ class MountainWallpaperService : WallpaperService() {
                     if (frames == 1L || frames == 60L || frames == 600L) {
                         Log.i(TAG, "frame $frames ok, err=${GLES20.glGetError()}, grade=${grade.joinToString { "%.2f".format(it) }}")
                     }
-                    // 视频 30fps；场景维持目标约 24fps。场景过渡（切换/日夜交叉淡化）
+                    // 自研动态场景跟随显示刷新，视频与其他后端保持各自节奏。场景过渡（切换/日夜交叉淡化）
                     // 期间降到约 17fps：此时前景桌面也在做主题淡出，降低壁纸争抢 GPU
                     // 的频次；同时保留高于性能监控 15fps 下限的余量。
                     // 帧末空闲窗口顺便等待并发布上一帧排队的异步镜像回读，不推迟下一帧。
                     val targetMs = when {
                         loadedVideo -> videoFrameMs
                         transStartElapsed > 0L -> 56L
+                        // Poll the mirror fence first, then pace animated scenes off the display.
+                        lib.pacedScene -> 0L
                         else -> 42L
                     }
                     frameIdleWait(frameStart, targetMs)
+                    if (targetMs == 0L) frameClock.awaitNext()
                 }
                 Log.i(TAG, "render loop exit, frames=$frames")
             } catch (e: InterruptedException) {

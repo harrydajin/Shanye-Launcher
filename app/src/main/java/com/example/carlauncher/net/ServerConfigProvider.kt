@@ -29,6 +29,24 @@ class ServerConfigProvider : ContentProvider() {
         return true
     }
 
+    /** Optional wallpaper widget. No artwork, lyrics, package name, account or network fields. */
+    override fun call(method: String, arg: String?, extras: android.os.Bundle?): android.os.Bundle? {
+        if (method != "wallpaper_media_v1") return super.call(method,arg,extras)
+        val ctx = context ?: return null
+        if (callingPackage != "com.example.carwallpaper" ||
+            ctx.packageManager.checkSignatures(android.os.Process.myUid(),android.os.Binder.getCallingUid()) !=
+            android.content.pm.PackageManager.SIGNATURE_MATCH) throw SecurityException("仅允许同签名壁纸访问")
+        val state = com.example.carlauncher.data.MediaRepo.state.value
+        if (!state.available || state.denied || !state.isPlaying || state.title.isBlank()) return null
+        fun clean(text: String) = text.take(128).filterNot { it.isISOControl() }.trim()
+        return android.os.Bundle().apply {
+            putString("title",clean(state.title))
+            putString("artist",clean(state.artist))
+            putLong("position",state.positionMs)
+            putLong("duration",state.durationMs)
+        }
+    }
+
     override fun query(
         uri: Uri,
         projection: Array<out String>?,

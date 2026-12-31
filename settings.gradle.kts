@@ -16,5 +16,6 @@ rootProject.name = "CarLauncher"
 include(":app")
 include(":voice")
 include(":wallpaper")
+include(":scene-engine")
 include(":island")
 include(":obdbridge")

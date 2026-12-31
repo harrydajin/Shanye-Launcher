@@ -64,6 +64,7 @@ jobs:
           :app:testDebugUnitTest
           :voice:testDebugUnitTest
           :island:testDebugUnitTest
+          :scene-engine:testDebugUnitTest
           :wallpaper:testDebugUnitTest
           :obdbridge:testDebugUnitTest
           assembleDebug

@@ -2,15 +2,36 @@
 
 **山野桌面是一款面向 Android 车机的启动器。** 只装桌面就能整理应用、设置快捷入口和调整布局。加装灵动岛、语音、壁纸或车况桥，还能在其他应用上方查看转向提示、用一句话暂停音乐，让背景随昼夜变化，或查看车辆支持的油量与水温。日常桌面和本地语音无需账号，也无需部署服务器。
 
-**[下载 0.7.43 五应用合集 · ZIP](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.43/Shanye-Launcher-0.7.43-Android.zip)** · [版本说明](https://github.com/harrydajin/Shanye-Launcher/releases/tag/v0.7.43) · [SHA-256](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.43/SHA256SUMS.txt)
+**[下载 0.7.44 五应用合集 · ZIP](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.44/Shanye-Launcher-0.7.44-Android.zip)** · [版本说明](https://github.com/harrydajin/Shanye-Launcher/releases/tag/v0.7.44) · [SHA-256](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.44/SHA256SUMS.txt)
 
-![山野桌面布局示意，顶部是灵动岛，下方是应用、导航、音乐和天气卡片](docs/images/launcher-overview.svg)
+![山野桌面车机实测，富士山夜景、灵动岛和底部快捷栏](docs/images/home-night.png)
+
+*车机台架截图 · 1280 × 720。主屏使用内置富士山夜景，天气尚未授权。*
+
+<details>
+<summary>更多实机截图 · 灵动岛、语音和车况桥</summary>
+
+#### 灵动岛展开后，可控制音乐、查看歌词和添加常用应用
+
+![桌面上方展开的灵动岛概览](docs/images/island.png)
+
+#### 山野语音待命时，说「你好小野」即可唤醒
+
+![山野语音的待命状态和示例指令](docs/images/voice.png)
+
+#### 车况桥预览模式
+
+![车况桥的油量、水温、电压和更多车辆详情](docs/images/vehicle.png)
+
+图中的读数来自应用内置的示例数据。连接车辆后，可用项目取决于适配器和车辆协议。
+
+</details>
 
 [选择安装包](#选择安装包) · [首次使用](#首次使用) · [常用操作](#常用操作) · [接入云端](#接入云端) · [常见问题](#常见问题) · [数据与隐私](#数据与隐私) · [从源码构建](#从源码构建)
 
 ## 选择安装包
 
-先安装**山野桌面**。点击下方图标可单独下载 APK。已经安装 0.7.42 全套的用户，这次只需更新**桌面和壁纸**。
+先安装**山野桌面**。点击下方图标可单独下载 APK。已经安装 0.7.43 全套的用户，这次只需更新**桌面和壁纸**。
 
 <table>
   <thead>
@@ -18,23 +39,23 @@
   </thead>
   <tbody>
     <tr>
-      <td align="center"><a href="https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.43/Shanye-Launcher-0.7.43.apk"><img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="38" alt=""><br>山野桌面<br>0.7.43</a></td>
+      <td align="center"><a href="https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.44/Shanye-Launcher-0.7.44.apk"><img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="38" alt=""><br>山野桌面<br>0.7.44</a></td>
       <td><strong>Android 8.0+</strong><br>将山野设为主屏幕，整理应用分类，调整图标大小和桌面卡片。</td>
     </tr>
     <tr>
-      <td align="center"><a href="https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.43/Shanye-Island-1.2.60.apk"><img src="island/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="38" alt=""><br>山野灵动岛<br>1.2.60</a></td>
+      <td align="center"><a href="https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.44/Shanye-Island-1.2.60.apk"><img src="island/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="38" alt=""><br>山野灵动岛<br>1.2.60</a></td>
       <td><strong>Android 8.0+，需允许悬浮窗</strong><br>在其他应用上方查看转向、推荐车道和播放状态。可用信息取决于地图和播放器。</td>
     </tr>
     <tr>
-      <td align="center"><a href="https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.43/Shanye-Voice-1.0.71.apk"><img src="voice/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="38" alt=""><br>山野语音<br>1.0.71</a></td>
+      <td align="center"><a href="https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.44/Shanye-Voice-1.0.71.apk"><img src="voice/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="38" alt=""><br>山野语音<br>1.0.71</a></td>
       <td><strong>Android 8.0+，32 位 ARM</strong><br>内置中文离线模型。唤醒后可以打开应用、控制音乐和切换幻灯片，也可接入在线服务。</td>
     </tr>
     <tr>
-      <td align="center"><a href="https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.43/Shanye-Wallpaper-0.2.71.apk"><img src="wallpaper/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="38" alt=""><br>山野壁纸<br>0.2.71</a></td>
+      <td align="center"><a href="https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.44/Shanye-Wallpaper-0.2.82.apk"><img src="wallpaper/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="38" alt=""><br>山野壁纸<br>0.2.82</a></td>
       <td><strong>Android 10+，系统支持动态壁纸</strong><br>内置富士山，支持导入图片、视频及部分 .mpkg。可按时段安排幻灯片，用语音切换。</td>
     </tr>
     <tr>
-      <td align="center"><a href="https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.43/Shanye-OBDBridge-1.0.8.apk"><img src="obdbridge/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="38" alt=""><br>山野车况桥<br>1.0.8</a></td>
+      <td align="center"><a href="https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.44/Shanye-OBDBridge-1.0.8.apk"><img src="obdbridge/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="38" alt=""><br>山野车况桥<br>1.0.8</a></td>
       <td><strong>Android 8.0+，可选</strong><br>通过蓝牙 LE 或经典蓝牙读取 ELM327，常用数据同步至桌面和灵动岛。可在手机断开适配器后，选择「蓝牙 LE」扫描设备。<a href="docs/车况桥.md">安装和连接指南</a></td>
     </tr>
   </tbody>
@@ -48,7 +69,7 @@
 - 请停车后安装。首次使用时，先确认可以返回车机原有桌面。换机或换签名前，在「设置 → 关于桌面 → 配置 → 导出配置」保存桌面设置，把文件复制到其他设备。此备份只覆盖部分桌面偏好，不能恢复所有应用数据。
 - 同一发布来源可直接覆盖升级。五个应用使用同一套签名，跨应用通信也会检查签名。自行编译的 APK 和 Release 包应分开使用。切换签名前先备份，并确认能切回原桌面。
 - 旧版桌面工具页可能拒绝超过 128 MiB 的安装包。请先更新桌面，再安装约 191 MiB 的语音 APK。
-- 将下载文件的 SHA-256 与同一版本的 `SHA256SUMS.txt` 对照。Windows 可运行 `Get-FileHash .\Shanye-Launcher-0.7.43-Android.zip -Algorithm SHA256`，Linux 可运行 `sha256sum Shanye-Launcher-0.7.43-Android.zip`。摘要不符时请重新下载。
+- 将下载文件的 SHA-256 与同一版本的 `SHA256SUMS.txt` 对照。Windows 可运行 `Get-FileHash .\Shanye-Launcher-0.7.44-Android.zip -Algorithm SHA256`，Linux 可运行 `sha256sum Shanye-Launcher-0.7.44-Android.zip`。摘要不符时请重新下载。
 
 </details>
 
@@ -88,11 +109,13 @@
 
 #### 在山野中播放 .mpkg
 
-仅安装**山野壁纸 0.2.71** 即可使用本地壁纸。首次打开只有富士山昼夜场景，其他内容由你自行导入。
+仅安装**山野壁纸 0.2.82** 即可使用本地壁纸。首次打开只有富士山昼夜场景，其他内容由你自行导入。
 
 1. 点「导入 .mpkg / 图片 / 视频」，选择有权使用的本地文件。
-2. 查看动态预览，再设为当前壁纸。出现系统动态壁纸选择器时选择「山野壁纸」。
+2. 查看动态预览。支持调节的场景右上角会显示「场景效果」，可按需调整图层、动效和频谱。点「保存」后再设为当前壁纸。出现系统动态壁纸选择器时选择「山野壁纸」。
 3. 确认白天和夜间的效果。如果场景没有日夜变化，可分别为日间、黄昏和夜间选择壁纸。音频响应需要系统录音权限。
+
+如需在场景中显示歌曲，使用同签名的山野桌面 0.7.44，在「场景效果」中打开「正在播放信息」。该选项默认关闭。标题、艺人、播放位置和时长仅在本机传递，暂停或无法读取时自动隐藏。
 
 山野会读取包内的图层、纹理和部分特效参数，支持常见二维场景和视频包。**并非所有 .mpkg 都能完整还原**，特别是依赖自定义脚本、特殊着色器、复杂粒子或三维模型的作品。详见[渲染能力、实测与限制](docs/壁纸渲染.md)。
 
@@ -122,7 +145,7 @@
 
 **只想用天气？** 点天气卡片，或打开「设置 → 桌面 → 布局 → 天气联网」，同意后即可使用。没有可用定位时可手动选择常驻城市，也可单独开启 IP 城市定位。天气不需要山野账号或服务器。
 
-**想使用 AI、动态语音播报或地点搜索？** 应用没有预设云端地址或公共账号。已有可用服务器和账号时，直接看[连接车机](#连接车机)。需要自己部署时，先[下载云端构建工具](https://github.com/harrydajin/Shanye-Launcher/releases/tag/v0.7.43)，再按需开通下表中的服务。
+**想使用 AI、动态语音播报或地点搜索？** 应用没有预设云端地址或公共账号。已有可用服务器和账号时，直接看[连接车机](#连接车机)。需要自己部署时，先[下载云端构建工具](https://github.com/harrydajin/Shanye-Launcher/releases/tag/v0.7.44)，再按需开通下表中的服务。
 
 | 想增加的能力 | 服务器需要准备的内容 |
 | --- | --- |
@@ -139,13 +162,13 @@
 
 | 构建工具 1.2 | 使用方式 |
 | --- | --- |
-| [Windows x64 图形版](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.43/Shanoye-Cloud-1.2-Windows-x64.exe) | 在电脑上打开，填写域名和 SSH 目标，点「检查服务器并继续」 |
-| [Linux 完整版](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.43/Shanoye-Cloud-1.2-Full.pyz) | 上传到服务器，在交互终端执行 `python3 Shanoye-Cloud-1.2-Full.pyz --local` |
-| [Linux 轻量版](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.43/Shanoye-Cloud-1.2-Lite.pyz) | 执行 `python3 Shanoye-Cloud-1.2-Lite.pyz --local`，后续自行发布资源 |
+| [Windows x64 图形版](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.44/Shanoye-Cloud-1.2-Windows-x64.exe) | 在电脑上打开，填写域名和 SSH 目标，点「检查服务器并继续」 |
+| [Linux 完整版](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.44/Shanoye-Cloud-1.2-Full.pyz) | 上传到服务器，在交互终端执行 `python3 Shanoye-Cloud-1.2-Full.pyz --local` |
+| [Linux 轻量版](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.44/Shanoye-Cloud-1.2-Lite.pyz) | 执行 `python3 Shanoye-Cloud-1.2-Lite.pyz --local`，后续自行发布资源 |
 
 已有部署如需「在线预览」，请使用 1.2 版工具更新地理服务，或按[手动升级说明](extras/server/README.md#通用驾车预览)更新配置。首次部署可以跳过暂时不用的服务。请先核对上游服务地址，并为付费接口设置用量提醒。部署后保存首个账号及初始密码，确认 HTTPS 检查通过。完整包中的初始资源可能早于当前版本，请核对服务器提供的 APK 版本。要更新资源，请参考[内容发布说明](extras/server/README.md#发布自己的内容)。
 
-[部署与维护指南](extras/server/BUILDER.md) · [手动部署](extras/server/README.md) · [工具校验文件](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.43/SHA256SUMS.txt)
+[部署与维护指南](extras/server/BUILDER.md) · [手动部署](extras/server/README.md) · [工具校验文件](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.44/SHA256SUMS.txt)
 
 </details>
 
@@ -180,7 +203,7 @@
 
 ## 从源码构建
 
-五个应用分别位于 [app](app/)、[island](island/)、[voice](voice/)、[wallpaper](wallpaper/) 和 [obdbridge](obdbridge/)。共用的数据模型与界面组件放在 [shared](shared/) 和 [shared-ui](shared-ui/)，服务端与部署工具在 [extras/server](extras/server/)。
+五个应用分别位于 [app](app/)、[island](island/)、[voice](voice/)、[wallpaper](wallpaper/) 和 [obdbridge](obdbridge/)。壁纸的独立渲染库位于 [scene-engine](scene-engine/)，可用[合成测试和场景取帧](docs/壁纸渲染.md#离屏回归测试)验证图层和特效。共用的数据模型与界面组件放在 [shared](shared/) 和 [shared-ui](shared-ui/)，服务端与部署工具在 [extras/server](extras/server/)。
 
 使用 JDK 17 和仓库内的 Gradle Wrapper。安装 Android SDK 34、Build Tools 34.0.0，构建语音时还需 NDK 26.1.10909125 和 CMake 3.22.1。配置 `ANDROID_HOME` 或在本机 `local.properties` 中指定 SDK 路径。首次构建需要联网获取依赖。
 

@@ -36,7 +36,7 @@ import java.nio.ByteOrder
 
 /**
  * 单个场景壁纸的独立预览页：实时渲染该场景，并按与系统壁纸完全一致的
- * 昼夜调色流程（pbuffer 读回 + 着色器曝光/色温/饱和度）输出预览，
+ * 昼夜调色流程（GPU 窗口直绘 + 着色器曝光/色温/饱和度）输出预览，
  * 点击「使用」才真正切换壁纸。
  */
 class WallpaperDetailActivity : Activity() {
@@ -115,6 +115,26 @@ class WallpaperDetailActivity : Activity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        previewView?.let { preview ->
+            val options = TextView(this).apply {
+                text = "场景效果"
+                textSize = 15f
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                setPadding(dp(18),0,dp(18),0)
+                background = GradientDrawable().apply {
+                    setColor(0xb3132436.toInt())
+                    setStroke(dp(1),0x509fd6ff)
+                    cornerRadius = dp(14).toFloat()
+                }
+                visibility = View.GONE
+            }
+            top.addView(options,LinearLayout.LayoutParams(-2,dp(46)))
+            preview.onControls = { tuner ->
+                options.visibility = if (tuner?.available == true) View.VISIBLE else View.GONE
+                options.setOnClickListener { tuner?.show(this) }
+            }
+        }
         root.addView(top, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
 
         // 底部：场景名提示 + 「使用」按钮
@@ -503,6 +523,7 @@ class WallpaperDetailActivity : Activity() {
         private val baseKey: String,
     ) : SurfaceView(context), SurfaceHolder.Callback {
         private var thread: PreviewThread? = null
+        var onControls: ((SceneTuner?) -> Unit)? = null
 
         init {
             holder.addCallback(this)
@@ -513,9 +534,13 @@ class WallpaperDetailActivity : Activity() {
             if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN ||
                 event.actionMasked == android.view.MotionEvent.ACTION_MOVE) {
                 lib.touch(true,event.x,event.y,event.pressure)
-            }
+            } else if (event.actionMasked == android.view.MotionEvent.ACTION_UP ||
+                event.actionMasked == android.view.MotionEvent.ACTION_CANCEL) lib.touch(false,event.x,event.y,0f)
+            if (event.actionMasked == android.view.MotionEvent.ACTION_UP) performClick()
             return true
         }
+
+        override fun performClick(): Boolean = super.performClick()
 
         fun setRendering(on: Boolean) {
             thread?.setVisible(on)
@@ -530,7 +555,9 @@ class WallpaperDetailActivity : Activity() {
                 existing.resize(width, height)
                 return
             }
-            val t = PreviewThread(context.applicationContext, lib, holder, width, height, file, baseKey)
+            val t = PreviewThread(context.applicationContext, lib, holder, width, height, file, baseKey) { source, tuner ->
+                post { if (thread === source) onControls?.invoke(tuner) }
+            }
             thread = t
             t.start()
         }
@@ -538,6 +565,7 @@ class WallpaperDetailActivity : Activity() {
         override fun surfaceDestroyed(holder: SurfaceHolder) {
             val t = thread
             thread = null
+            onControls?.invoke(null)
             t?.shutdown()
         }
 
@@ -549,7 +577,9 @@ class WallpaperDetailActivity : Activity() {
             private var height: Int,
             private val file: File,
             private val baseKey: String,
+            private val onControls: (PreviewThread,SceneTuner?) -> Unit,
         ) : Thread("ScenePreview") {
+            private val frameClock = SceneFrameClock(appCtx)
             @Volatile private var running = true
             @Volatile private var visible = true
             @Volatile private var pendingW = width
@@ -559,10 +589,7 @@ class WallpaperDetailActivity : Activity() {
             private var context: EGLContext = EGL14.EGL_NO_CONTEXT
             private var compContext: EGLContext = EGL14.EGL_NO_CONTEXT
             private var windowSurface: EGLSurface = EGL14.EGL_NO_SURFACE
-            private var pbufferSurface: EGLSurface = EGL14.EGL_NO_SURFACE
-            private var eglConfig: EGLConfig? = null
 
-            private var pixelBuf: ByteBuffer? = null
             private var textureId = 0
             private var program = 0
             private var quadVbo = 0
@@ -606,6 +633,7 @@ class WallpaperDetailActivity : Activity() {
                     Log.i(TAG, "preview scene loaded: ${file.absolutePath}")
                     grade = computeGrade()
 
+                    var presented: SceneTuner? = null
                     var frames = 0L
                     var lastGradeCheck = 0L
                     while (running) {
@@ -614,13 +642,13 @@ class WallpaperDetailActivity : Activity() {
                             Thread.sleep(60)
                             continue
                         }
-                        val frameStart = System.currentTimeMillis()
+                        val frameStart = android.os.SystemClock.elapsedRealtime()
                         val pw = pendingW
                         val ph = pendingH
                         if (pw > 0 && ph > 0 && (pw != width || ph != height)) {
                             width = pw
                             height = ph
-                            recreateTarget(width, height)
+                            resetCompositeTexture()
                             EGL14.eglMakeCurrent(display, windowSurface, windowSurface, context)
                             lib.resize(width, height)
                         }
@@ -634,8 +662,9 @@ class WallpaperDetailActivity : Activity() {
                             }
                         }
 
-                        // 1) 场景画到 pbuffer
-                        EGL14.eglMakeCurrent(display, pbufferSurface, pbufferSurface, context)
+                        // Match the live wallpaper. Keep neutral frames on the window
+                        // back buffer and only composite when day/night grading is active.
+                        EGL14.eglMakeCurrent(display, windowSurface, windowSurface, context)
                         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
                         GLES20.glViewport(0, 0, width, height)
                         if (previewAudioReactive) {
@@ -643,20 +672,22 @@ class WallpaperDetailActivity : Activity() {
                             lib.audio(spectrumFrame)
                         }
                         lib.draw()
+                        if (presented !== lib.tuner) {
+                            presented = lib.tuner
+                            onControls(this,presented)
+                        }
 
-                        // 场景可能把非 0 FBO 留在绑定状态，读回前切回默认帧缓冲
                         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
-                        // 2) 读回像素
-                        val buf = pixelBuf
-                        if (buf != null) {
-                            buf.position(0)
-                            GLES20.glPixelStorei(GLES20.GL_PACK_ALIGNMENT, 1)
-                            GLES20.glReadPixels(0, 0, width, height, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, buf)
-
-                            // 3) 在系统 Surface 上用同一套调色参数合成
-                            // 使用独立的共享 EGL 上下文，避免合成阶段的 GL 状态污染场景渲染
+                        if (grade.any { kotlin.math.abs(it-1f) > .002f }) {
+                            // The drawable stays current on this thread. Copy its color buffer
+                            // before clearing it, without a CPU readback or a texture upload.
                             EGL14.eglMakeCurrent(display, windowSurface, windowSurface, compContext)
                             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+                            GLES30.glBindSampler(0, 0)
+                            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+                            if (textureId == 0) createCompositeTexture(width, height)
+                            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId)
+                            GLES20.glCopyTexSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, 0, 0, width, height)
                             GLES20.glViewport(0, 0, width, height)
                             GLES20.glDisable(GLES20.GL_DEPTH_TEST)
                             GLES20.glDisable(GLES20.GL_BLEND)
@@ -666,16 +697,6 @@ class WallpaperDetailActivity : Activity() {
                             GLES20.glClearColor(0f, 0f, 0f, 1f)
                             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
                             GLES20.glUseProgram(program)
-                            if (textureId == 0) createCompositeTexture(width, height)
-                            GLES30.glBindSampler(0, 0)
-                            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-                            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId)
-                            GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 1)
-                            buf.position(0)
-                            GLES20.glTexSubImage2D(
-                                GLES20.GL_TEXTURE_2D, 0, 0, 0, width, height,
-                                GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, buf
-                            )
                             GLES20.glUniform1i(uTex, 0)
                             val g = grade
                             GLES20.glUniform1f(uBright, g[0])
@@ -690,14 +711,16 @@ class WallpaperDetailActivity : Activity() {
                             GLES20.glDisableVertexAttribArray(aPos)
                             GLES20.glDisableVertexAttribArray(aUv)
                             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
-                            EGL14.eglSwapBuffers(display, windowSurface)
                         }
+                        if (lib.pacedScene) frameClock.beforeSwap(display,windowSurface)
+                        EGL14.eglSwapBuffers(display, windowSurface)
                         frames++
                         if (frames == 1L) {
                             Log.i(TAG, "preview frame 1 ok grade=${grade.joinToString { "%.2f".format(it) }}")
                         }
-                        val cost = System.currentTimeMillis() - frameStart
-                        if (cost < 33L) Thread.sleep(33L - cost)
+                        val cost = android.os.SystemClock.elapsedRealtime() - frameStart
+                        if (lib.pacedScene) frameClock.awaitNext()
+                        else if (cost < 33L) Thread.sleep(33L - cost)
                     }
                 } catch (t: Throwable) {
                     if (running) {
@@ -718,7 +741,6 @@ class WallpaperDetailActivity : Activity() {
                         EGL14.eglMakeCurrent(
                             display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT
                         )
-                        if (pbufferSurface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, pbufferSurface)
                         if (windowSurface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, windowSurface)
                         if (compContext != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, compContext)
                         if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context)
@@ -781,7 +803,7 @@ class WallpaperDetailActivity : Activity() {
                 if (!EGL14.eglInitialize(display, ver, 0, ver, 1)) return false
                 val cfgAttr = intArrayOf(
                     EGL14.EGL_RENDERABLE_TYPE, 0x40, // ES3
-                    EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT or EGL14.EGL_PBUFFER_BIT,
+                    EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT,
                     EGL14.EGL_RED_SIZE, 8,
                     EGL14.EGL_GREEN_SIZE, 8,
                     EGL14.EGL_BLUE_SIZE, 8,
@@ -795,7 +817,6 @@ class WallpaperDetailActivity : Activity() {
                     Log.e(TAG, "preview eglChooseConfig failed")
                     return false
                 }
-                eglConfig = configs[0]
                 context = EGL14.eglCreateContext(
                     display, configs[0], EGL14.EGL_NO_CONTEXT,
                     intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE), 0
@@ -817,7 +838,6 @@ class WallpaperDetailActivity : Activity() {
                     Log.e(TAG, "preview comp EGL context failed err=${EGL14.eglGetError()}")
                     return false
                 }
-                if (!createTarget(width, height)) return false
                 if (!EGL14.eglMakeCurrent(display, windowSurface, windowSurface, compContext) ||
                     !initGlResources()
                 ) return false
@@ -826,33 +846,11 @@ class WallpaperDetailActivity : Activity() {
                 return true
             }
 
-            private fun createTarget(w: Int, h: Int): Boolean {
-                pbufferSurface = EGL14.eglCreatePbufferSurface(
-                    display, eglConfig,
-                    intArrayOf(EGL14.EGL_WIDTH, w, EGL14.EGL_HEIGHT, h, EGL14.EGL_NONE), 0
-                )
-                if (pbufferSurface == EGL14.EGL_NO_SURFACE) {
-                    Log.e(TAG, "preview pbuffer failed err=${EGL14.eglGetError()}")
-                    return false
-                }
-                pixelBuf = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder())
-                return true
-            }
-
-            private fun recreateTarget(w: Int, h: Int) {
-                if (pbufferSurface != EGL14.EGL_NO_SURFACE) {
-                    EGL14.eglMakeCurrent(display, windowSurface, windowSurface, compContext)
-                    EGL14.eglDestroySurface(display, pbufferSurface)
-                    pbufferSurface = EGL14.EGL_NO_SURFACE
-                }
-                if (textureId != 0) {
-                    if (!EGL14.eglMakeCurrent(display, windowSurface, windowSurface, compContext)) {
-                        EGL14.eglMakeCurrent(display, windowSurface, windowSurface, compContext)
-                    }
-                    GLES20.glDeleteTextures(1, intArrayOf(textureId), 0)
-                    textureId = 0
-                }
-                createTarget(w, h)
+            private fun resetCompositeTexture() {
+                if (textureId == 0) return
+                EGL14.eglMakeCurrent(display, windowSurface, windowSurface, compContext)
+                GLES20.glDeleteTextures(1, intArrayOf(textureId), 0)
+                textureId = 0
             }
 
             private fun createCompositeTexture(w: Int, h: Int) {

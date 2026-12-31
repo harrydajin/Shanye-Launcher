@@ -1,4 +1,4 @@
-package com.example.carwallpaper
+package com.shanye.scene
 
 import java.io.Closeable
 import java.io.DataInputStream
@@ -8,7 +8,7 @@ import java.util.Locale
 import org.json.JSONObject
 
 /** Read only the slices we actually use. Package paths are never filesystem paths. */
-internal class SceneArchive(file: File) : Closeable {
+class SceneArchive(file: File) : Closeable {
     data class Entry(val offset: Long, val length: Int)
     private val stream = RandomAccessFile(file, "r")
     val entries: Map<String,Entry>
@@ -72,12 +72,38 @@ internal class SceneArchive(file: File) : Closeable {
     }
     fun properties(): JSONObject = project.optJSONObject("general")?.optJSONObject("properties") ?: JSONObject()
 
+    internal fun scenePath(): String {
+        if ("scene.json" in entries) return "scene.json"
+        val name = normal(project.optString("file"))
+        return if (name.endsWith(".json") && name in entries && name != "project.json") name else "scene.json"
+    }
+
     fun video(): Entry? {
-        if ("scene.json" in entries) return null
-        return entries.filter { VideoWallpaper.hasVideoExtension(it.key) }.values.maxByOrNull { it.length }
+        if (scenePath() in entries) return null
+        return entries.filter { hasVideoExtension(it.key) }.values.maxByOrNull { it.length }
     }
     override fun close() = stream.close()
+    fun validateScene() {
+        val plan = SceneGraph.read(this)
+        if (plan.mesh != null) return
+        val data = requireNotNull(bytes(plan.layers.first().texture,32 * 1024 * 1024)) {
+            "未找到可读取的主纹理"
+        }
+        SceneTexture.decode(data)
+    }
     companion object {
+        private val VIDEO_EXTS = setOf("mp4", "m4v", "mov", "mkv", "webm", "3gp")
+
+        fun fileExtension(path: String?): String {
+            if (path.isNullOrBlank()) return ""
+            val name = path.substringAfterLast('/').substringBefore('?').substringBefore('#')
+            val dot = name.lastIndexOf('.')
+            if (dot <= 0 || dot == name.length - 1) return ""
+            return name.substring(dot + 1).lowercase()
+        }
+
+        fun hasVideoExtension(path: String?) = fileExtension(path) in VIDEO_EXTS
+
         fun isPackage(path: String?) = path?.endsWith(".mpkg",true) == true
         fun normal(name: String) = name.replace('\\','/').removePrefix("./").lowercase(Locale.ROOT)
         fun preview(file: File): ByteArray? = SceneArchive(file).use { pack ->
