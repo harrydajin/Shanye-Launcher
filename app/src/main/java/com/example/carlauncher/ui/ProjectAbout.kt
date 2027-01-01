@@ -35,7 +35,7 @@ import com.example.carlauncher.theme.LocalTokens
 // 静态二维码只包含公开地址，切换标签无需联网。
 internal enum class ProjectLink(val label: String, val url: String, val qr: Int) {
     WEBSITE("山野官网", CommunityReleases.WEBSITE, R.drawable.project_website_qr),
-    RELEASE("版本下载", CommunityReleases.PAGE, R.drawable.project_release_qr),
+    RELEASE("版本下载", CommunityReleases.CNB_RELEASES, R.drawable.project_cnb_qr),
     PROJECT("GitHub", CommunityReleases.PROJECT, R.drawable.project_home_qr),
     ISSUES("问题反馈", CommunityReleases.ISSUES, R.drawable.project_issues_qr),
     LICENSE("开源许可", CommunityReleases.LICENSE, R.drawable.project_license_qr),
@@ -92,6 +92,7 @@ internal fun ProjectAbout(version: String, initial: ProjectLink = ProjectLink.WE
                     Spacer(Modifier.height(4.dp))
                     Text("手机扫码打开  ·  点网址复制  ·  Apache-2.0", color = t.textSecondary, fontSize = 13.sp)
                 }
+                if (link == ProjectLink.ISSUES) ReportButton()
             }
             val qr: @Composable () -> Unit = {
                 Image(bitmap = ImageBitmap.imageResource(link.qr), contentDescription = "${link.label}二维码",

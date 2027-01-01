@@ -97,8 +97,8 @@ android {
         applicationId = "com.shanoye.voice"
         minSdk = 26
         targetSdk = 34
-        versionCode = 78
-        versionName = "1.0.77"
+        versionCode = 79
+        versionName = "1.0.78"
 
         externalNativeBuild {
             cmake {

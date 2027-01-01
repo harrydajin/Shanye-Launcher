@@ -1,5 +1,7 @@
 package com.shanoye.voice
 
+import com.example.carshared.ResourceTransfer
+
 import android.content.Context
 import android.util.Log
 import java.io.File
@@ -83,7 +85,26 @@ object ModelDownloader {
     @Volatile private var cancelled = false
     private val firstSherpa = CountDownLatch(1)
     fun awaitPrimary() { firstSherpa.await(45, TimeUnit.SECONDS) }
-    fun cancel() { if (transfer != null) cancelled = true }
+    @Volatile private var pausing = false
+    @Volatile internal var resumable: SpeechModelRelease? = null
+        private set
+    @Volatile internal var fetching = false
+        private set
+    @Volatile internal var progress = 0
+        private set
+    fun pause() { if (fetching) { pausing = true; cancelled = true } }
+    fun cancel() { if (transfer != null) { pausing = false; cancelled = true } }
+    private fun partial(ctx: Context, release: SpeechModelRelease) =
+        File(ctx.cacheDir, "asr-${release.sha256}.part")
+
+    internal fun discard(ctx: Context) {
+        if (!downloading) {
+            resumable?.let { partial(ctx, it).delete() }
+            resumable = null
+            transferError = null
+            progress = 0
+        }
+    }
 
     @Synchronized
     fun installBundled(context: Context, force: Boolean = false, done: ((String) -> Unit)? = null) {
@@ -140,6 +161,7 @@ object ModelDownloader {
         }
         transfer?.let { append(it).append('\n') }
         transferError?.let { append(it).append('\n') }
+        resumable?.let { append("已暂停 · ").append(ResourceTransfer.Progress(partial(ctx, it).length(), it.size).label()).append('\n') }
         val kws = runCatching { ctx.assets.list("sherpa_kws")?.isNotEmpty() == true }.getOrDefault(false)
         append("离线唤醒 · ").append(if (kws) "已内置" else "未内置")
         val count = ctx.assets.list("tts")?.count { it.endsWith(".wav") } ?: 0
@@ -228,15 +250,24 @@ object ModelDownloader {
         if (downloading) { done("已有任务进行中"); return }
         val ctx = context.applicationContext
         val spec = MODELS.single { it.key == release.key }
-        if (revision(ctx, spec) >= release.revision) { done("已安装此版本或更新版本"); return }
+        if (revision(ctx, spec) >= release.revision) {
+            if (resumable == release) discard(ctx)
+            done("已安装此版本或更新版本")
+            return
+        }
         downloading = true
         cancelled = false
         transferError = null
+        pausing = false
+        resumable = null
+        progress = 0
+        fetching = true
         transfer = "正在连接模型下载源…"
         Thread({
-            val tmp = File(ctx.cacheDir, "offline-asr.tmp")
+            val tmp = partial(ctx, release)
             val message = try {
-                val needed = release.size + release.lengths.values.sum() + (8L shl 20)
+                if (tmp.length() >= release.size) tmp.delete()
+                val needed = release.size - tmp.length().coerceAtMost(release.size) + release.lengths.values.sum() + (8L shl 20)
                 if (ctx.filesDir.usableSpace < needed) throw IOException("空间不足，请至少预留 " +
                     ((needed shr 20) + 1) + " MiB")
                 val urls = if (spec == VOSK && release.revision == 1 &&
@@ -245,32 +276,43 @@ object ModelDownloader {
                 for ((index, url) in urls.withIndex()) {
                     checkCancelled()
                     try {
-                        ModelHttp.read(url) { conn ->
-                            if (conn.contentLengthLong >= 0 && conn.contentLengthLong != release.size)
-                                throw IOException("模型大小不符")
+                        fun load(offset: Long): Boolean = ModelHttp.read(url, offset) { conn ->
+                            if (conn.responseCode == 416) return@read false
+                            val start = ResourceTransfer.start(offset, release.size, conn.responseCode,
+                                conn.getHeaderField("Content-Range"), conn.contentLengthLong)
                             conn.inputStream.use { source ->
-                                VerifiedModelCopy.copy(source, tmp, release) { percent ->
-                                    checkCancelled()
-                                    transfer = "正在下载 " + spec.title + " · $percent%"
+                                VerifiedModelCopy.copy(source, tmp, release, start, ::checkCancelled) { tick ->
+                                    progress = tick.percent
+                                    transfer = "${spec.title} · ${tick.label()}"
                                 }
                             }
+                            true
                         }
+                        val offset = tmp.length().takeIf { it in 1 until release.size } ?: 0L
+                        if (!load(offset)) load(0L)
                         break
                     } catch (e: IOException) {
-                        if (index == urls.lastIndex) throw IOException("下载失败或校验不符，请重试或从文件导入")
+                        checkCancelled()
+                        if (index == urls.lastIndex) throw IOException("下载中断或校验失败，可重试或从文件导入")
                     }
                 }
                 checkCancelled()
+                fetching = false
                 transfer = "正在安装 " + spec.title
                 installVerifiedRelease(tmp, ctx.filesDir, release)
                 if (spec == SHERPA) lastError = null
                 spec.title + " 已安装，已加载的模型下次启动生效"
             } catch (_: java.util.concurrent.CancellationException) {
-                "已取消，原模型未改变"
+                if (pausing) {
+                    resumable = release
+                    "下载已暂停，原模型未改变"
+                } else "已取消，原模型未改变"
             } catch (e: Exception) {
+                if (fetching && tmp.length() in 1 until release.size) resumable = release
                 (e.message ?: "模型更新失败").also { transferError = it }
             } finally {
-                tmp.delete()
+                fetching = false
+                if (resumable == null) tmp.delete()
                 transfer = null
                 downloading = false
             }

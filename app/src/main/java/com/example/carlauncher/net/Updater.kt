@@ -20,17 +20,16 @@ import java.security.MessageDigest
  * 在线更新。
  *
  * 自建源以 versionCode 为准。没有配置发布源时，只在用户点按后匿名取社区版校验清单。
- * GitHub 先按三段数字版本提示，下载后核对归档 versionName、递增 versionCode 及签名。
+ * 公共源先按三段数字版本提示，下载后核对归档 versionName、递增 versionCode 及签名。
  *
  * 装的时候优先走 root 静默装（这台车机有 su），装完由 `LauncherGuardService`
  * 兜底把桌面拉回来；没有 root 才退到系统的安装器界面。
  */
 object Updater {
-
     private const val TAG = "Updater"
 
+
     private const val APK_NAME = "update.apk"
-    private const val TMP_APK = "/data/local/tmp/shanoye-update.apk"
 
     data class Info(
         val versionCode: Int = 0,
@@ -41,7 +40,12 @@ object Updater {
         val note: String = "",
         val publishedAt: String = "",
         val source: String = "",
-    )
+        val checkedBase: String = source,
+        val epoch: Long = 0,
+    ) {
+        fun current(ctx: Context) = checkedBase == AppEndpoints.updateManifestUrl(ctx) && epoch == AppEndpoints.authEpoch
+        val provider get() = if (source.isBlank()) CommunityReleases.line(url) else "云端"
+    }
 
     data class UiState(
         val busy: Boolean = false,
@@ -50,6 +54,7 @@ object Updater {
         val remote: Info? = null,
         val checked: Boolean = false,
         val hasUpdate: Boolean = false,
+        val pendingInstall: Boolean = false,
     )
 
     val state = mutableStateOf(UiState())
@@ -64,7 +69,7 @@ object Updater {
         ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "—"
     }.getOrDefault("—")
 
-    suspend fun check(ctx: Context, catalog: Lazy<Result<String>>? = null) {
+    internal suspend fun check(ctx: Context, catalog: Lazy<Result<CommunityReleases.Catalog>>? = null) {
         if (state.value.busy) return
         try {
             checkNow(ctx, catalog)
@@ -73,23 +78,31 @@ object Updater {
         }
     }
 
-    private suspend fun checkNow(ctx: Context, catalog: Lazy<Result<String>>?) {
+    private suspend fun checkNow(ctx: Context, catalog: Lazy<Result<CommunityReleases.Catalog>>?) {
         val source = AppEndpoints.updateManifestUrl(ctx)
-        val github = source.isBlank()
-        if (!github) CloudAccess.blockedMessage(ctx)?.let { msg ->
-            state.value = UiState(text = msg, checked = true)
-            return
-        }
-        state.value = UiState(busy = true, text = if (github) "正在检查 GitHub 稳定版…" else "正在连接更新源…")
+        val epoch = AppEndpoints.authEpoch
+        val custom = source.isNotBlank()
+        val stable = AppEndpoints.updateChannel(ctx) == AppEndpoints.CHANNEL_STABLE
+        var fallback = ""
+        state.value = UiState(busy = true, text = if (!custom) "正在检查 CNB / GitHub 稳定版…" else "正在连接更新源…")
         val result = withContext(Dispatchers.IO) {
             runCatching {
-                if (github) {
-                    val apk = CommunityReleases.select(catalog?.value?.getOrThrow() ?: CommunityReleases.fetch(), "app", emptyList())
-                    Info(versionName = apk.versionName, url = apk.url, sha256 = apk.sha256)
-                } else fetchManifest(ctx).copy(source = source)
+                val cloud = if (!custom) null else try {
+                    CloudAccess.blockedMessage(ctx)?.let { throw PublicFallback(it) }
+                    fetchManifest(ctx).copy(source = source)
+                } catch (ex: java.io.IOException) {
+                    if (!stable) throw ex
+                    fallback = if (ex is PublicFallback) "云端未提供更新，" else "云端暂不可用，"
+                    null
+                }
+                (cloud ?: run {
+                    val listing = catalog?.value?.getOrThrow() ?: CommunityReleases.fetch()
+                    val apk = CommunityReleases.select(listing, "app", emptyList())
+                    Info(versionName = apk.versionName, url = apk.at(listing.page), sha256 = apk.sha256)
+                }).copy(checkedBase = source, epoch = epoch)
             }
         }
-        if (source != AppEndpoints.updateManifestUrl(ctx)) return
+        if (source != AppEndpoints.updateManifestUrl(ctx) || epoch != AppEndpoints.authEpoch) return
         val info = result.getOrNull()
         val local = localVersionCode(ctx)
 
@@ -98,7 +111,7 @@ object Updater {
             state.value = UiState(
                 busy = false,
                 text = when {
-                    github -> CommunityReleases.errorMessage(result.exceptionOrNull())
+                    !custom || fallback.isNotBlank() -> fallback + CommunityReleases.errorMessage(result.exceptionOrNull())
                     reason == CloudAccess.LOGIN_OR_SELF_HOSTED -> reason
                     reason.startsWith("HTTP ") -> "更新源返回 $reason，检查更新地址或服务端配置"
                     else -> "连不上更新源，检查一下网络与更新地址"
@@ -109,13 +122,10 @@ object Updater {
         }
 
         val name = localVersionName(ctx)
-        val newer = if (github) CommunityReleases.newer(info.versionName, name) else info.versionCode > local
+        val newer = if (info.source.isBlank()) CommunityReleases.newer(info.versionName, name) else info.versionCode > local
         state.value = UiState(
-            text = when {
-                newer -> "发现 ${info.versionName}，本机 $name"
-                github -> "GitHub 稳定版 ${info.versionName} · 本机 $name，无可用更新"
-                else -> "已是最新版本 $name"
-            },
+            text = fallback + info.provider + if (newer) " · 发现 ${info.versionName}，本机 $name"
+                else " · 稳定版 ${info.versionName}，本机 $name，无可用更新",
             remote = info,
             checked = true,
             hasUpdate = newer,
@@ -126,8 +136,13 @@ object Updater {
     suspend fun downloadAndInstall(ctx: Context) {
         val info = state.value.remote ?: return
         if (state.value.busy || !state.value.hasUpdate) return
-        if (!InstallAccess.ready(ctx)) return
-        if (info.source != AppEndpoints.updateManifestUrl(ctx)) {
+        val pause = InstallAccess.pauseReason(ctx)
+        if (pause == null && !InstallAccess.ready(ctx)) return
+        if (pause != null && state.value.pendingInstall) {
+            state.value = state.value.copy(text = "已下载，$pause")
+            return
+        }
+        if (!info.current(ctx)) {
             state.value = UiState(text = "更新源已切换，请重新检查")
             return
         }
@@ -146,13 +161,31 @@ object Updater {
     private suspend fun installChecked(ctx: Context, info: Info) {
         state.value = state.value.copy(busy = true, progress = 0, text = "开始下载…")
 
+        val previousCode = localVersionCode(ctx)
         val apk = File(ctx.cacheDir, APK_NAME)
         val failure = withContext(Dispatchers.IO) {
             runCatching { download(ctx, info, apk) }.exceptionOrNull()
         }
         if (failure != null) {
+            if (failure is java.io.IOException && failure !is PackageTransfer.Stopped &&
+                info.source.isNotBlank() && info.current(ctx) && AppEndpoints.updateChannel(ctx) == AppEndpoints.CHANNEL_STABLE) {
+                val backup = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val listing = CommunityReleases.fetch()
+                        val asset = CommunityReleases.select(listing, "app", emptyList())
+                        if (asset.sha256.equals(info.sha256, true) && asset.versionName == info.versionName)
+                            asset.at(listing.page) else null
+                    }.getOrNull()
+                }
+                if (backup != null && info.current(ctx)) {
+                    val public = info.copy(url = backup, source = "")
+                    state.value = state.value.copy(text = "云端下载中断，正在切换到 ${public.provider}", remote = public)
+                    installChecked(ctx, public)
+                    return
+                }
+            }
             val message = when (failure) {
-                is PackageTransfer.Stopped -> "已取消，点下载安装继续"
+                is PackageTransfer.Stopped -> "下载已暂停"
                 is PackageTransfer.Invalid -> failure.hint
                 else -> "下载中断，点下载安装继续，或使用 U 盘安装"
             }
@@ -192,23 +225,26 @@ object Updater {
             return
         }
 
-        if (info.source != AppEndpoints.updateManifestUrl(ctx)) {
+        if (!info.current(ctx)) {
             apk.delete()
             state.value = UiState(text = "更新源已切换，请重新检查")
             return
         }
-        state.value = state.value.copy(progress = 100, text = "正在安装，桌面会自动重启…")
-        val installed = withContext(Dispatchers.IO) { install(ctx, apk) }
-        if (!installed) {
-            state.value = state.value.copy(
-                busy = false,
-                text = "自动安装失败，已下载到 ${apk.absolutePath}",
-            )
+        fun pending(message: String) {
+            state.value = state.value.copy(busy = false, progress = -1, pendingInstall = true, text = message)
         }
-        // 装成功的情况下，这一行基本显示不到——进程马上没了
+        InstallAccess.pauseReason(ctx)?.let { pending("已下载，$it"); return }
+        if (!InstallAccess.ready(ctx)) { pending("已下载，授权后点确认安装"); return }
+        state.value = state.value.copy(progress = 100, text = "正在提交安装…")
+        val message = install(ctx, apk, info)
+        if (localVersionName(ctx) == info.versionName && localVersionCode(ctx) > previousCode)
+            state.value = UiState(text = "已安装 ${info.versionName}", checked = true)
+        else pending(message)
     }
 
     // ---------------- 内部实现 ----------------
+
+    private class PublicFallback(reason: String) : java.io.IOException(reason)
 
     private fun fetchManifest(ctx: Context): Info {
         val base = AppEndpoints.carBase(ctx)
@@ -228,8 +264,9 @@ object Updater {
         try {
             val code = conn.responseCode
             if (code == HttpURLConnection.HTTP_UNAUTHORIZED || code == HttpURLConnection.HTTP_FORBIDDEN) {
-                throw IllegalStateException(CloudAccess.LOGIN_OR_SELF_HOSTED)
+                throw PublicFallback(CloudAccess.LOGIN_OR_SELF_HOSTED)
             }
+            if (code in listOf(404, 410) || code >= 500) throw PublicFallback("HTTP $code")
             if (code != HttpURLConnection.HTTP_OK) throw IllegalStateException("HTTP $code")
             val body = conn.inputStream.bufferedReader().use { reader ->
                 val buf = CharArray(4096)
@@ -261,10 +298,18 @@ object Updater {
 
     private suspend fun download(ctx: Context, info: Info, out: File) {
         val job = kotlin.coroutines.coroutineContext
-        PackageTransfer.receive("app", out, info.sha256, info.size, 512L shl 20, { !job.isActive },
+        if (info.source.isBlank()) {
+            val cancelled = { !job.isActive || !info.current(ctx) }
+            CommunityReleases.transfer(info.url, cancelled) { url ->
+                val line = CommunityReleases.line(url)
+                PackageTransfer.receive("app", out, info.sha256, info.size, 512L shl 20, cancelled,
+                    { p, msg -> state.value = state.value.copy(progress = p, text = "$line · $msg") }) { CommunityReleases.open(url, it) }
+            }
+            return
+        }
+        PackageTransfer.receive("app", out, info.sha256, info.size, 512L shl 20, { !job.isActive || !info.current(ctx) },
             { p, msg -> state.value = state.value.copy(progress = p, text = msg) }) { offset ->
-            val conn = if (info.source.isBlank()) CommunityReleases.open(info.url, offset)
-            else (URL(info.url).openConnection() as HttpURLConnection).apply {
+            val conn = (URL(info.url).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15_000
                 readTimeout = 30_000
                 instanceFollowRedirects = false
@@ -292,41 +337,33 @@ object Updater {
         return md.digest().joinToString("") { "%02x".format(it) }
     }
 
-    /**
-     * 安装。
-     *
-     * 有 root：拷到 /data/local/tmp 再 `pm install`，安装会把本进程杀掉，
-     * 所以后面的 `am start` 必须放在 nohup 里，让它脱离本进程继续跑。
-     * 没 root：交给系统安装器，用户自己点一下。
-     */
-    private fun install(ctx: Context, apk: File): Boolean {
-        if (RootShell.isRooted(ctx)) {
-            RootShell.exec("cp ${apk.absolutePath} $TMP_APK && chmod 644 $TMP_APK", 30)
+    private suspend fun install(ctx: Context, apk: File, info: Info): String {
+        val root = RootShell.isKnownRooted()
+        InstallAccess.pauseReason(ctx)?.let { return "已下载，$it" }
+        if (!info.current(ctx)) return "更新源已切换，请重新检查"
+        if (root) {
             val component = android.content.ComponentName(ctx, com.example.carlauncher.MainActivity::class.java)
                 .flattenToString()
-            val out = RootShell.exec(
-                "nohup sh -c 'pm install -r $TMP_APK; sleep 2; am start -n " +
-                    "$component; sleep 1; input keyevent 3' " +
-                    ">/dev/null 2>&1 &",
-                20,
-            )
-            Log.i(TAG, "root 安装已下发: $out")
-            return true
+            // 从已校验的私有缓存通过标准输入安装，避免拾取上次遗留的临时文件。
+            // 成功时本进程会退出，独立 shell 只在安装成功后恢复桌面。
+            val result = withContext(Dispatchers.IO) {
+                RootShell.exec(
+                    "nohup sh -c 'pm install -r -S ${apk.length()} < ${apk.absolutePath} && " +
+                        "{ sleep 2; am start -n $component >/dev/null 2>&1; }' 2>&1", 140)
+            }
+            return when {
+                result?.lineSequence()?.any { it.trim() == "Success" } == true &&
+                    localVersionName(ctx) == info.versionName -> "已安装 ${info.versionName}"
+                result?.contains("INSUFFICIENT_STORAGE") == true -> "空间不足，清理后点确认安装"
+                else -> "未确认桌面更新，已保留安装包，请重试或用 U 盘安装"
+            }
         }
-
         return runCatching {
-            val uri: Uri = androidx.core.content.FileProvider.getUriForFile(
-                ctx, "${ctx.packageName}.fileprovider", apk
-            )
-            ctx.startActivity(
-                Intent(Intent.ACTION_VIEW)
-                    .setDataAndType(uri, "application/vnd.android.package-archive")
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            )
-            true
-        }.getOrElse {
-            Log.w(TAG, "系统安装器起不来: $it")
-            false
-        }
+            val uri = androidx.core.content.FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", apk)
+            ctx.startActivity(Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
+            "请在系统中确认安装，如已取消可重试"
+        }.getOrDefault("无法打开安装器，请检查权限或用 U 盘安装")
     }
 }

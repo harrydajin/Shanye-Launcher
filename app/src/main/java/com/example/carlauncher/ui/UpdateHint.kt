@@ -71,7 +71,7 @@ internal fun UpdateHintSetting() {
     val context = LocalContext.current
     val prefs = remember { settings(context) }
     var enabled by remember { mutableStateOf(prefs.getBoolean("enabled", false)) }
-    SettingRow("新版本提醒", "每天最多检查一次桌面和已安装工具。按配置访问云端或 GitHub，只提醒，不自动下载。",
+    SettingRow("新版本提醒", "空闲时每天检查一次，失败后最早一小时重试。优先云端，其次 CNB、GitHub，不自动下载。",
         if (enabled) "已开启" else "已关闭", enabled, toggle = true) {
         enabled = !enabled
         prefs.edit().putBoolean("enabled",enabled).remove("last").apply()
@@ -164,7 +164,7 @@ internal fun UpdateHint(active: Boolean, modifier: Modifier) {
     Row(modifier.padding(horizontal=22.dp,vertical=94.dp).widthIn(max=670.dp)
         .background(t.surface,RoundedCornerShape(18.dp)).padding(horizontal=16.dp,vertical=6.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Text(if (ask) "要提醒你更新吗？每天向云端或 GitHub 检查版本，不自动下载。"
+        Text(if (ask) "要提醒你更新吗？每天检查云端或公共源，失败后可重试，不自动下载。"
             else "有新版本  " + news.entries.joinToString("  ") { names[it.key].orEmpty() + " " + it.value.substringBefore('#') },
             Modifier.weight(1f),color=t.textPrimary,fontSize=14.sp)
         TextButton(onClick={

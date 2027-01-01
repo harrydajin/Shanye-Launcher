@@ -45,6 +45,19 @@ internal object ChangeLog {
                 .thenByDescending { it.substringAfterLast('.').toInt() })
         return listOf(current) + older
     }
+    // 兼容早期加粗标题和后来的纯文字发布说明。带标题时以标题为准。
+    fun forTool(markdown: String, topic: String): List<Line> {
+        val keywords = when (topic) {
+            "语音" -> listOf("语音", "Sherpa", "Vosk", "唤醒", "Voice-update-")
+            "壁纸" -> listOf("壁纸", ".mpkg", "场景渲染")
+            "车况" -> listOf("车况", "OBD")
+            else -> listOf(topic)
+        }
+        return lines(markdown).filter { entry ->
+            !entry.heading && keywords.any { it in entry.title.ifBlank { entry.text } }
+        }.map { if (it.title.isBlank()) it.copy(title = topic) else it }
+    }
+
     fun lines(markdown: String): List<Line> = markdown.take(16000).lineSequence().mapNotNull { raw ->
         val s = raw.filter { !it.isISOControl() && it !in '\u202a'..'\u202e' }.trim()
         if (s.isBlank() || s.startsWith("[下载安装]") || s.startsWith("![") ||
@@ -65,7 +78,7 @@ internal fun ChangeLogSetting(available: Updater.Info?) {
     val next = available?.takeIf { it.versionName.isNotBlank() }
     SettingRow("更新日志", when {
         next == null -> "当前版本 $current · 查看本次和历史版本的变化，离线可用"
-        next.source.isBlank() -> "发现 ${next.versionName} · 点此从 GitHub 读取新版本说明，当前版本 $current"
+        next.source.isBlank() -> "发现 ${next.versionName} · 点此联网查看新版本说明，当前版本 $current"
         else -> "发现 ${next.versionName} · 先看新版本说明，当前版本 $current"
     }, "查看", next != null) { open = true }
     if (open) ChangeLogDialog(current, next) { open = false }
@@ -139,7 +152,7 @@ private fun ChangeLogDialog(current: String, next: Updater.Info?, dismiss: () ->
                     rows == null -> Text("正在读取更新日志…", Modifier.padding(top = 20.dp), color = t.textSecondary)
                     rows.isEmpty() -> {
                         Text(when {
-                            failed && preview -> "暂时无法读取 GitHub 更新日志，可切换到当前版本或稍后重试。"
+                            failed && preview -> "暂时无法读取公开更新日志，可切换到当前版本或稍后重试。"
                             preview -> "发布者未填写新版本说明。"
                             else -> "此版本没有内置更新日志。"
                         }, Modifier.padding(top = 20.dp), color = t.textSecondary, fontSize = 16.sp)

@@ -70,7 +70,7 @@ internal object ModelHttp {
             listOf(".myqcloud.com", ".tencentcos.cn", ".cnb.cool").any(host::endsWith)
     }
 
-    fun <T> read(url: String, receive: (HttpsURLConnection) -> T): T {
+    fun <T> read(url: String, offset: Long = 0, receive: (HttpsURLConnection) -> T): T {
         var uri = URI(url)
         repeat(5) {
             require(allowed(uri)) { "模型来源不受信任" }
@@ -81,8 +81,10 @@ internal object ModelHttp {
                 conn.readTimeout = 30_000
                 conn.useCaches = false
                 conn.setRequestProperty("Accept-Encoding", "identity")
+                if (offset > 0) conn.setRequestProperty("Range", "bytes=$offset-")
                 when (conn.responseCode) {
                     200 -> return receive(conn)
+                    206, 416 -> if (offset > 0) return receive(conn) else throw java.io.IOException("模型响应不完整")
                     301, 302, 303, 307, 308 -> uri = uri.resolve(conn.getHeaderField("Location") ?: error("跳转地址无效"))
                     else -> throw java.io.IOException("模型源暂不可用")
                 }

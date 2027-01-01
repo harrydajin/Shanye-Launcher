@@ -155,6 +155,8 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
 
     var searchTerm by remember { mutableStateOf("") }
     var flashSetting by remember { mutableStateOf("") }
+    var guideExpanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var aboutLink by remember { mutableStateOf(ProjectLink.WEBSITE) }
     LaunchedEffect(flashSetting) {
         if (flashSetting.isNotBlank()) {
             kotlinx.coroutines.delay(1850)
@@ -324,6 +326,16 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
         }
         var subTab by remember {
             mutableIntStateOf((intentNow?.getIntExtra("sub", 0) ?: 0).coerceAtLeast(0))
+        }
+        val setupRequest = FirstSetupNav.pending
+        LaunchedEffect(setupRequest) {
+            if (setupRequest) {
+                FirstSetupNav.pending = false
+                searchTerm = ""
+                guideExpanded = true
+                tab = SettingsIndex.COMMON
+                subTab = 0
+            }
         }
         val accessNavReq = ServiceAccessNav.request
         LaunchedEffect(accessNavReq) {
@@ -921,7 +933,7 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                 Spacer(Modifier.height(10.dp))
                 DrawerIconSlider(
                     iconDp = previewIcon, ink = t.textPrimary, label = "应用图标",
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().searchTarget("应用图标"),
                     onPreview = { previewIcon = it },
                     onSave = {
                         if (previewIcon != appIconDp) {
@@ -1770,6 +1782,8 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                     val block = remember(revision, ts.remote, local) {
                         ToolInstaller.unsupported(ctx,tool,ts.remote?.versionName.orEmpty())
                     }
+                    val permission = remember(revision, local, tool.id) { if (installed) tool.permissionHint(ctx) else null }
+                    val transfer = transferStatus(tool.id)
                     val needUpdate = block == null && ts.remote?.isNewer(local, localName) == true
 
                     ToolRow(
@@ -1779,23 +1793,36 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                         title = title,
                         desc = when {
                             block != null -> block
+                            transfer != null && ts.busy -> ts.text.substringBefore(" · ").takeIf { it in listOf("CNB","GitHub") }
+                                ?: if (ts.remote?.source?.isNotBlank() == true) "云端" else "正在连接…"
                             ts.busy -> ts.text
+                            permission != null && !needUpdate && (!ts.checked || ts.remote != null) -> "已装 $localName · $permission"
                             ts.checked -> ts.text
                             installed && !needUpdate -> "已装 $localName，$installedHint"
                             else -> missingHint
                         },
                         action = when {
+                            transfer != null -> ""
                             ts.busy -> if (ts.progress >= 0) "${ts.progress}%" else "…"
                             installed && needUpdate -> "更新"
+                            permission != null -> "去授权"
                             installed -> "打开"
                             block != null || ts.incompatible -> "不兼容"
                             ts.checked && ts.remote == null -> "重试"
                             else -> "安装"
                         },
-                        actionOn = !busy && (installed || (block == null && !ts.incompatible)),
-                        progress = if (ts.busy) ts.progress else -1
+                        actionOn = !busy && transfer == null && (installed || (block == null && !ts.incompatible)),
+                        progress = if (ts.busy && transfer == null) ts.progress else -1
                     ) {
                         scope.launch {
+                            if (permission != null && !needUpdate) {
+                                runCatching { ctx.startActivity(android.content.Intent(
+                                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    android.net.Uri.parse("package:${tool.pkg}"))) }.onFailure {
+                                    Toast.makeText(ctx,"请在系统的应用管理中授权",Toast.LENGTH_LONG).show()
+                                }
+                                return@launch
+                            }
                             if (installed && !needUpdate) {
                                 if (!ToolInstaller.openTool(ctx, tool)) {
                                     Toast.makeText(ctx, missingToast, Toast.LENGTH_SHORT).show()
@@ -1814,6 +1841,15 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                             }
                         }
                     }
+                    if (transfer != null) TransferPanel(tool.id, transfer, busy, resume = {
+                        scope.launch {
+                            if (ts.remote == null) ToolInstaller.check(ctx, tool)
+                            val latest = ToolInstaller.state[tool.id]?.remote ?: return@launch
+                            if (!latest.isNewer(local, localName) || !latest.sha256.equals(transfer.digest, true)) {
+                                Toast.makeText(ctx, "安装包已变化，请取消旧下载后重新选择", Toast.LENGTH_LONG).show()
+                            } else ToolInstaller.downloadAndInstall(ctx, tool)
+                        }
+                    }, discarded = { ToolInstaller.state.remove(tool.id) })
                     ToolDetails(tool, title, if (installed) localName else "", ts)
                 }
 
@@ -1849,8 +1885,8 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                     }
                     SettingRow(
                         title = "检查工具更新",
-                        desc = if (github) "从 GitHub 获取稳定版，手动检查或安装时联网，无需登录"
-                            else "优先云端。缺包、无权访问或无法连接时，单独从 GitHub 查找社区版。",
+                        desc = if (github) "CNB 国内优先，GitHub 备用。点击检查或安装时联网，无需登录"
+                            else "优先云端。缺包、无权访问或无法连接时，单独从 CNB 或 GitHub 查找社区版。",
                         state = if (busy) "进行中" else "检查", ok = !busy
                     ) {
                         if (!busy) scope.launch { ToolInstaller.checkAll(ctx) }
@@ -1879,8 +1915,8 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                         tool = wallpaper,
                         icon = com.example.carlauncher.R.drawable.tool_wallpaper,
                         title = "山野壁纸",
-                        installedHint = "场景动态壁纸与云端壁纸库，可下载新壁纸",
-                        missingHint = "动态场景壁纸 + 云端壁纸库，支持日夜过渡与在线下载",
+                        installedHint = "打开后可导入图片、视频和 .mpkg。云端壁纸库需自行配置",
+                        missingHint = "支持本地图片、视频、.mpkg 和日夜过渡。联网壁纸库需配置云端",
                         missingToast = "没找到山野壁纸，先装一次",
                     )
 
@@ -1936,17 +1972,29 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                 SettingRow(
                     title = "语音助手",
                     desc = if (installed) "点击启动后台待命，点桌面顶栏语音图标进入设置"
-                    else "还没装，装好后从应用页打开语音助手",
+                    else "还未安装，点这里打开工具页",
                     state = if (installed) "已安装" else "未安装",
                     ok = installed
                 ) {
                     if (installed) {
                         ToolInstaller.openTool(ctx, ToolInstaller.tool("voice")!!)
                     } else {
-                        Toast.makeText(ctx, "先去应用页装一次语音助手", Toast.LENGTH_SHORT).show()
+                        tab = 5
+                        subTab = 0
+                        flashSetting = "语音助手"
                     }
                 }
                 Spacer(Modifier.height(12.dp))
+                for ((title, page) in listOf("离线语音模型" to "models", "语音唤醒" to "wake")) {
+                    SettingRow(title, if (page == "models") "在语音方案中管理 Sherpa 和 Vosk" else "修改唤醒词或检查待命状态",
+                        if (installed) "去设置" else "去安装", installed) {
+                        if (!installed) { tab = 5; subTab = 0; flashSetting = "语音助手" }
+                        else runCatching {
+                            ctx.startActivity(android.content.Intent().setClassName(VoiceBridge.VOICE_PKG,
+                                "com.shanoye.voice.VoiceActivity").putExtra("extension_page", page))
+                        }.onFailure { Toast.makeText(ctx, "请从顶栏麦克风进入语音设置", Toast.LENGTH_SHORT).show() }
+                    }
+                }
                 SettingRow(
                     title = "开机自动启动",
                     desc = if (autoOn) {
@@ -1972,7 +2020,7 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
         }
 
         val secAboutInfo: @Composable () -> Unit = {
-                ProjectAbout(version)
+                ProjectAbout(version, aboutLink)
                 Section(null) {
                     val snap = DeviceProfile.snapshot(ctx)
                     if (com.example.carlauncher.BuildConfig.MISANS_FONT != 0) {
@@ -2179,6 +2227,9 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
         }
     }
     Section("兼容诊断") {
+                ReportButton()
+                Text("公开反馈建议使用上方脱敏报告。下方完整诊断包可能包含日志、媒体记录和本机设置，仅供本地排查。",
+                    color = t.textSecondary, fontSize = 14.sp)
                 val diag = DeviceProfile.diagnostics(ctx, rooted)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     ActionChip("复制诊断") {
@@ -2193,7 +2244,11 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                     }
                     Spacer(Modifier.width(8.dp))
                     ActionChip("导出诊断包") {
-                        scope.launch {
+                        android.app.AlertDialog.Builder(ctx)
+                            .setTitle("导出本地诊断包？")
+                            .setMessage("可能包含设置、媒体信息和近期日志。请勿直接公开上传。")
+                            .setNegativeButton("取消", null)
+                            .setPositiveButton("导出") { _, _ -> scope.launch {
                             val file = withContext(Dispatchers.IO) {
                                 com.example.carlauncher.util.DiagPack.export(ctx)
                             }
@@ -2202,7 +2257,7 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                                 if (file != null) "诊断包已导出：${file.absolutePath}" else "诊断包导出失败",
                                 Toast.LENGTH_LONG
                             ).show()
-                        }
+                        } }.show()
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -2219,11 +2274,12 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
         // 服务器只放一个 /car/version.json 和一个 app.apk，发布用 tools/publish_apk.py
         val secUpdate: @Composable () -> Unit = {
                 val up = Updater.state.value
+                val transfer = transferStatus("app")
                 val github = !AppEndpoints.updateEnabled(ctx)
                 Section(null) {
                     ViewedUpdates(true)
                     UpdateHintSetting()
-                    ChangeLogSetting(up.remote?.takeIf { up.hasUpdate && it.source == AppEndpoints.updateManifestUrl(ctx) })
+                    ChangeLogSetting(up.remote?.takeIf { up.hasUpdate && it.current(ctx) })
                     if (!github) SettingRow(
                         title = "更新通道",
                         desc = if (updateChannel == AppEndpoints.CHANNEL_STABLE)
@@ -2245,24 +2301,37 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                             text = "更新通道已切换，点一下重新检查"
                         )
                     }
-                    SettingRow(
+                    if (transfer == null) SettingRow(
                         title = "检查更新",
-                        desc = if (github && !up.checked && !up.busy) "点按后从 GitHub 检查社区稳定版，无需登录" else up.text,
+                        desc = if (github && !up.checked && !up.busy) "从 CNB 检查稳定版，GitHub 备用，无需登录" else up.text,
                         state = when {
-                            up.busy && PackageTransfer.active("app") -> "取消下载"
                             up.busy && up.progress >= 0 -> "${up.progress}%"
                             up.busy -> "进行中"
+                            up.hasUpdate && up.pendingInstall -> "确认安装"
                             up.hasUpdate -> "下载安装"
                             else -> "检查"
                         },
                         ok = !up.busy
                     ) {
                         scope.launch {
-                            if (PackageTransfer.active("app")) PackageTransfer.cancel("app")
-                            else if (Updater.state.value.hasUpdate) Updater.downloadAndInstall(ctx)
+                            if (Updater.state.value.hasUpdate) Updater.downloadAndInstall(ctx)
                             else Updater.check(ctx)
                         }
                     }
+                    if (transfer != null) TransferPanel("app", transfer, up.busy,
+                        caption = listOfNotNull("山野桌面", up.remote?.versionName,
+                            if (transfer.paused) up.text.takeIf { up.checked && up.remote == null }
+                            else up.text.substringBefore(" · ").takeIf { it == "CNB" || it == "GitHub" } ?: up.remote?.provider
+                        ).joinToString(" · "), resume = {
+                        scope.launch {
+                            if (up.remote == null) Updater.check(ctx)
+                            val latest = Updater.state.value
+                            val remote = latest.remote ?: return@launch
+                            if (!latest.hasUpdate || !remote.sha256.equals(transfer.digest, true)) {
+                                Toast.makeText(ctx, "安装包已变化，请取消旧下载后重新检查", Toast.LENGTH_LONG).show()
+                            } else Updater.downloadAndInstall(ctx)
+                        }
+                    }, discarded = { Updater.state.value = Updater.UiState() })
                     DownloadHelp()
                 }
         }
@@ -2394,6 +2463,7 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                         searchTerm = ""
                         focusManager.clearFocus()
                         if (tab != i) {
+                            aboutLink = ProjectLink.WEBSITE
                             tab = i
                             subTab = 0
                         }
@@ -2491,11 +2561,18 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                     if (searchTerm.isNotBlank() || tab == SettingsIndex.COMMON) {
                         if (searchTerm.isBlank()) {
                             Section(null) {
-                                SetupGuide { dest, sub -> tab = dest; subTab = sub }
+                                SetupGuide(guideExpanded, { guideExpanded = it }, { musicPicker = true }) { dest, sub, target ->
+                                    aboutLink = ProjectLink.WEBSITE
+                                    flashSetting = target
+                                    tab = dest
+                                    subTab = sub
+                                }
                             }
                         }
                         SettingsShortcuts(searchTerm) { dest, sub, target ->
                             flashSetting = if (searchTerm.isNotBlank()) target else ""
+                            if (dest == SettingsIndex.COMMON) guideExpanded = true
+                            aboutLink = ProjectLink.entries.firstOrNull { it.label == target } ?: ProjectLink.WEBSITE
                             searchTerm = ""
                             tab = dest
                             subTab = sub
@@ -2899,7 +2976,7 @@ private fun SliderRow(
     onValue: (Float) -> Unit
 ) {
     val t = LocalTokens.current
-    Column {
+    Column(Modifier.searchTarget(label)) {
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
@@ -2987,7 +3064,7 @@ private fun ToolRow(
     val painter = remember(icon) { icon?.let { androidx.compose.ui.graphics.painter.BitmapPainter(it) } }
     val t = LocalTokens.current
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().searchTarget(title),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Image(
@@ -3015,6 +3092,7 @@ private fun ToolRow(
                 )
             }
         }
+        if (action.isEmpty()) return@Row
         Spacer(Modifier.width(14.dp))
         Box(
             Modifier
@@ -3266,6 +3344,17 @@ private val LocalSearchTarget = androidx.compose.runtime.compositionLocalOf { ""
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
+internal fun Modifier.searchTarget(title: String): Modifier {
+    if (LocalSearchTarget.current != title) return this
+    val request = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    LaunchedEffect(request) {
+        androidx.compose.runtime.withFrameNanos { }
+        request.bringIntoView()
+    }
+    return bringIntoViewRequester(request).background(LocalTokens.current.accentSoft, RoundedCornerShape(12.dp))
+}
+
+@Composable
 internal fun SettingRow(
     title: String,
     desc: String,
@@ -3275,19 +3364,10 @@ internal fun SettingRow(
     onClick: () -> Unit
 ) {
     val t = LocalTokens.current
-    val focus = LocalSearchTarget.current == title
-    val request = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
-    LaunchedEffect(focus) {
-        if (focus) {
-            androidx.compose.runtime.withFrameNanos { }
-            request.bringIntoView()
-        }
-    }
     Row(
         Modifier
             .fillMaxWidth()
-            .bringIntoViewRequester(request)
-            .then(if (focus) Modifier.background(t.accentSoft, RoundedCornerShape(12.dp)) else Modifier)
+            .searchTarget(title)
             .clip(RoundedCornerShape(themeShapes().chipCorner))
             .then(if (toggle) Modifier.toggleable(value = ok, role = androidx.compose.ui.semantics.Role.Switch) { onClick() }
                 else Modifier.clickable { onClick() })
@@ -3527,7 +3607,7 @@ private fun openOverlaySettings(ctx: Context) {
     }
 }
 
-private fun openHomeSettings(ctx: Context) {
+internal fun openHomeSettings(ctx: Context) {
     // 记录用户主动进入了系统默认桌面设置，返回/下次开机时同步其选择，避免被开机自愈改回
     com.example.carlauncher.util.HomeController.noteHomeSettingsOpened(ctx)
     val ok = runCatching {

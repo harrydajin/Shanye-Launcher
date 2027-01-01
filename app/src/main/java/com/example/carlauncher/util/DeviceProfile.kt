@@ -227,7 +227,7 @@ object DeviceProfile {
                     if (AppEndpoints.updateManifestUrl(ctx).isBlank()) "未配置更新源" else "已配置"
                 }）"
             )
-            appendLine("工具源：${if (AppEndpoints.toolsBase(ctx).isBlank()) "GitHub（手动）" else "自建"}")
+            appendLine("工具源：${if (AppEndpoints.toolsBase(ctx).isBlank()) "CNB / GitHub（手动）" else "自建"}")
             append("壁纸云库：${if (AppEndpoints.wallpapersBase(ctx).isBlank()) "未启用" else "已配置"}")
         }
     }

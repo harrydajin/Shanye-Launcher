@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#071429">
+  <meta name="referrer" content="no-referrer">
+  <title>帮助中心 · 山野桌面</title>
+  <link rel="icon" href="site/app.png">
+  <link rel="stylesheet" href="site/main.css">
+  <link rel="stylesheet" href="site/help.css">
+  <script defer src="site/help.js"></script>
+</head>
+<body>
+  <header class="guide-top"><div class="wrap">
+    <nav aria-label="网站导航"><a href="index.html"><img src="site/app.png" width="34" height="34" alt="">山野桌面</a><a href="index.html#apps">应用下载 ↗</a></nav>
+    <h1>帮助中心</h1>
+    <p>从第一次安装，到在车机上用好山野。</p>
+    <form role="search" hidden><input aria-label="搜索使用帮助" type="search" autocomplete="off" placeholder="搜索安装、语音、壁纸、更新…"><button type="reset">清空</button></form>
+  </div></header>
+  <main class="wrap handbook">
+    <aside><nav aria-label="帮助目录">
+      <a href="#start">安装与兼容性</a><a href="#setup">第一次使用</a><a href="#downloads">下载与更新</a><a href="#tools">语音与工具</a><a href="#feedback">问题反馈</a>
+    </nav></aside>
+    <div class="faq-list">
+      <p id="result" role="status" hidden></p>
+      <section id="start"><h2>安装与兼容性</h2>
+        <details open><summary>我的车机能装吗？</summary>
+          <p>山野桌面及四款工具支持 Android 8.0（API 26）及以上。安卓 8 和 9 的动态壁纸请用 0.2.86 或更高版本，车机还需要支持动态壁纸和 OpenGL ES 3.0。可在「设置 → 常用 → 首次设置与权限 → 本机能力」查看系统和架构。</p>
+          <p>基础桌面无需 Root。强制结束应用、添加系统小部件和高德原生多路线预览等需要 Root，分屏和默认桌面还取决于车机系统。<a href="https://cnb.cool/shanye-launcher/Shanye-Launcher/-/blob/main/docs/车机兼容性.md">查看逐项兼容说明 ↗</a></p>
+        </details>
+        <details><summary>该下载哪个安装包？</summary><p>只体验桌面就下载桌面 APK。一次装齐可选五应用合集，在电脑上解压，把需要的 APK 放进 U 盘。停车后从车机文件管理器打开桌面 APK，按系统提示允许安装应用。<a href="index.html#apps">选择安装包</a></p></details>
+        <details><summary>提示签名冲突或无法覆盖安装</summary><p>先在「设置 → 关于桌面 → 配置」导出配置，再确认能切回原厂桌面。检查包名、签名来源和版本，优先使用同一来源的新版本。不要直接卸载正在使用的桌面。</p></details>
+      </section>
+      <section id="setup"><h2>第一次使用</h2>
+        <details><summary>怎么设默认桌面、音乐和导航？</summary><p>先试用并确认能切回原厂桌面。在「设置 → 常用 → 首次设置与权限」选择常用应用。旧版可以从车机系统选择默认桌面，在「组件 → 音乐卡片」选播放器。系统禁止更换主屏幕时仍可从应用列表启动山野。</p></details>
+        <details><summary>哪些权限可以跳过？是否要登录？</summary><p>可跳过首次引导，基础桌面无需账号。通知使用权用于媒体信息，麦克风用于语音输入，悬浮窗用于灵动岛和语音选点。天气、在线歌词可单独授权。在线 AI 和云端资源按需配置，是否登录由所连接的服务决定。</p></details>
+        <details><summary>天气没有定位或城市不对</summary><p>点天气卡片允许联网并检查系统定位。若常用地点没有 GPS 信号，可以手动选择常驻城市。按省名加市名搜索并核对地区，避免同名地点。IP 定位可能落在网络出口所在城市。</p></details>
+      </section>
+      <section id="downloads"><h2>下载与更新</h2>
+        <details><summary>下载太慢或中途断网怎么办？</summary><p>官网默认使用 CNB，<a href="index.html#apps">下载页</a>可以切换到 GitHub。桌面 0.7.57 起可在下载进度条旁暂停，点「继续」恢复。应用退出后重新打开原来的更新页，重新核对版本后继续。文件变化、系统清理缓存或服务器不支持续传时需要重新下载。</p></details>
+        <details><summary>如何更新桌面和其他工具？</summary><p>在「设置 → 关于桌面 → 更新」检查桌面版本。「设置 → 工具」可以单独更新，也可以更新全部已安装且兼容的工具。请停车并结束导航后确认安装。开启提醒只会检查版本，不会自动下载。</p></details>
+        <details><summary>车机无法联网，能用手机扫码安装吗？</summary><p>在工具页打开「手机扫码下载」，用手机获取完整包，再通过 U 盘传给车机。二维码只包含公开下载地址。如校验失败，请从公开发布页重新获取原包。</p></details>
+      </section>
+      <section id="tools"><h2>语音与工具</h2>
+        <details><summary>语音包怎么选？为什么无法唤醒？</summary><p>首次安装选一个完整包。架构不确定时选 universal，预留约 600 MB。Voice-update 是复用主模型的轻量升级包。点应用图标启动待命，点顶栏麦克风检查权限与模型状态。待命就绪后说「你好小野」，再说「打开设置」。Sherpa 用于日常识别，Vosk 按需下载。</p></details>
+        <details><summary>灵动岛没有显示，或者没有歌词</summary><p>启动灵动岛并允许显示在其他应用上层。播放音乐后仍无曲目时，检查山野桌面的通知使用权和播放器的媒体通知。在线歌词补全需要单独同意。</p></details>
+        <details><summary>如何导入壁纸、切换下一张？</summary><p>在山野壁纸的本地页面导入图片、视频或 .mpkg。开启幻灯片并添加多张壁纸后，可以点下一张，或唤醒语音说「换一张壁纸」。云端壁纸库需要自行配置内容服务。</p></details>
+        <details><summary>车况桥看不到读数</summary><p>需要连接真实的 OBD 适配器。先确认适配器类型，再选蓝牙 LE 或经典蓝牙。安卓 12 起检查附近设备权限，旧版系统检查位置权限。关闭占用适配器的其他应用，读数以车型支持的项目为准。</p></details>
+      </section>
+      <section id="feedback"><h2>问题反馈</h2>
+        <p>说明操作步骤、实际表现和期望结果。桌面 0.7.57 起可到「设置 → 关于桌面 → 本机信息 → 问题反馈」预览并复制脱敏报告。请检查内容后再提交，不要上传完整诊断包、账号、密钥或含位置的截图。</p>
+        <p><a href="https://github.com/harrydajin/Shanye-Launcher/issues">前往 GitHub Issues ↗</a></p>
+      </section>
+      <div class="more-help"><a href="https://cnb.cool/shanye-launcher/Shanye-Launcher/-/blob/main/docs/使用指南.md">完整使用指南 ↗</a><a href="https://github.com/harrydajin/Shanye-Launcher/blob/main/docs/使用指南.md">GitHub 备用入口 ↗</a><a href="index.html">回到官网</a></div>
+    </div>
+  </main>
+</body>
+</html>

@@ -30,7 +30,7 @@ object ApkVerify {
         val archiveCode = versionCodeOf(archive)
         val localCode = runCatching { versionCodeOf(installedInfo(pm, ctx.packageName)) }.getOrDefault(0L)
         if (githubVersion != null) {
-            if (githubVersion.isBlank() || archive.versionName != githubVersion) return "桌面版本与 GitHub 清单不一致"
+            if (githubVersion.isBlank() || archive.versionName != githubVersion) return "桌面版本与 公共清单不一致"
         } else if (expectedVersionCode <= 0 || archiveCode != expectedVersionCode.toLong()) {
             return "安装包版本（$archiveCode）与更新清单（$expectedVersionCode）不一致"
         }
@@ -70,7 +70,7 @@ object ApkVerify {
         if (archive.packageName != expectedPackage) return "安装包包名与工具清单不一致"
         val archiveCode = versionCodeOf(archive)
         if (githubVersion != null) {
-            if (githubVersion.isBlank() || archive.versionName != githubVersion) return "工具版本与 GitHub 清单不一致"
+            if (githubVersion.isBlank() || archive.versionName != githubVersion) return "工具版本与 公共清单不一致"
         } else if (archiveCode != expectedVersionCode.toLong()) {
             return "安装包版本（$archiveCode）与工具清单（$expectedVersionCode）不一致"
         }

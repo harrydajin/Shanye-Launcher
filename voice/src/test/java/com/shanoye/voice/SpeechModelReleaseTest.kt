@@ -58,7 +58,7 @@ class SpeechModelReleaseTest {
             assertThrows(IOException::class.java) { VerifiedModelCopy.copy(bad.byteInputStream(), archive, release) {} }
         }
         var percent = 0
-        VerifiedModelCopy.copy(source.inputStream(), archive, release) { percent = it }
+        VerifiedModelCopy.copy(source.inputStream(), archive, release) { percent = it.percent }
         assertEquals(100, percent)
         assertArrayEquals(source, archive.readBytes())
     }

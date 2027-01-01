@@ -198,7 +198,7 @@ object ToolInstaller {
                 val updated = installedName(ctx, tool.pkg) == info.versionName &&
                     !info.isNewer(installedCode(ctx, tool.pkg), installedName(ctx, tool.pkg))
                 done += "$title " + if (updated) "已更新" else "未完成"
-                if (!updated && st(tool.id).text.contains("取消")) break
+                if (!updated && (PackageTransfer.watch(tool.id).value?.paused == true || st(tool.id).text.contains("取消"))) break
             }
         } finally {
             batch = (if (stopBatch) "已停止  " else "") + done.joinToString(" · ").ifBlank {
@@ -229,7 +229,7 @@ object ToolInstaller {
     fun isInstalled(ctx: Context, pkg: String): Boolean =
         runCatching { ctx.packageManager.getPackageInfo(pkg, 0) }.isSuccess
 
-    /** Only a user action starts a check. All four tools share one GitHub request. */
+    /** Only a user action starts a check. All four tools share one public catalog. */
     suspend fun checkAll(ctx: Context, githubOnly: Boolean = false) {
         if (state.values.any { it.busy }) return
         val base = AppEndpoints.toolsBase(ctx)
@@ -241,7 +241,7 @@ object ToolInstaller {
         }
     }
 
-    suspend fun check(ctx: Context, tool: Tool, catalog: Lazy<Result<String>>? = null, githubOnly: Boolean = false) {
+    internal suspend fun check(ctx: Context, tool: Tool, catalog: Lazy<Result<CommunityReleases.Catalog>>? = null, githubOnly: Boolean = false) {
         if (st(tool.id).busy) return
         try {
             checkNow(ctx, tool, catalog, githubOnly)
@@ -267,7 +267,7 @@ object ToolInstaller {
         return github().copy(checkedBase = base)
     }
 
-    private suspend fun checkNow(ctx: Context, tool: Tool, catalog: Lazy<Result<String>>?, githubOnly: Boolean) {
+    private suspend fun checkNow(ctx: Context, tool: Tool, catalog: Lazy<Result<CommunityReleases.Catalog>>?, githubOnly: Boolean) {
         val base = AppEndpoints.toolsBase(ctx)
         val epoch = AppEndpoints.authEpoch
         var github = githubOnly || base.isBlank()
@@ -290,26 +290,26 @@ object ToolInstaller {
                 else status("$reason，可通过 U 盘安装"))
             return
         }
-        if (!github) CloudAccess.blockedMessage(ctx)?.let { msg ->
-            set(tool.id, UiState(text = msg, localCode = local, localName = localName, checked = true))
-            return
+        if (!github && CloudAccess.blockedMessage(ctx) != null) {
+            github = true
+            reasonForFallback = "云端未授权"
         }
-        set(tool.id, UiState(busy = true, text = if (github) "正在检查 GitHub 稳定版…" else "正在连接工具源…"))
+        set(tool.id, UiState(busy = true, text = if (github) "正在检查 CNB / GitHub 稳定版…" else "正在连接工具源…"))
         val result = withContext(Dispatchers.IO) {
             runCatching {
-                selectPackage(if (githubOnly) "" else base, cloud = {
+                selectPackage(if (github) "" else base, cloud = {
                     fetch(ctx, base, tool)
                 }, github = {
                     val text = catalog?.value?.getOrThrow() ?: CommunityReleases.fetch()
                     val apk = CommunityReleases.select(text, tool.id, toolAbis(ctx), local > 0 && canReuseModel(ctx, tool))
-                    Info(versionName = apk.versionName, url = apk.url, sha256 = apk.sha256, note = apk.abi, abi = apk.abi, appOnly = apk.name.startsWith("Shanye-Voice-update-"))
+                    Info(versionName = apk.versionName, url = apk.at(text.page), sha256 = apk.sha256, note = apk.abi, abi = apk.abi, appOnly = apk.name.startsWith("Shanye-Voice-update-"))
                 }, fallback = { github = true; reasonForFallback = it }).copy(checkedBase = base, epoch = epoch)
             }
         }
         if (base != AppEndpoints.toolsBase(ctx) || epoch != AppEndpoints.authEpoch) return
         val label = when {
-            reasonForFallback.isNotBlank() -> "$reasonForFallback，改查 GitHub · "
-            github -> "GitHub · "
+            reasonForFallback.isNotBlank() -> "$reasonForFallback，改查${result.getOrNull()?.let { CommunityReleases.line(it.url) } ?: "公共源"} · "
+            github -> "${result.getOrNull()?.let { CommunityReleases.line(it.url) } ?: "公共源"} · "
             else -> "云端 · "
         }
         val info = result.getOrNull()
@@ -358,7 +358,7 @@ object ToolInstaller {
             set(tool.id, cur.copy(text = it, incompatible = true))
             return
         }
-        if (!InstallAccess.ready(ctx)) return
+        if (InstallAccess.pauseReason(ctx) == null && !InstallAccess.ready(ctx)) return
         if (!info.current(AppEndpoints.toolsBase(ctx), AppEndpoints.authEpoch)) {
             set(tool.id, UiState(text = "工具源已切换，请重新检查", checked = true))
             return
@@ -392,7 +392,8 @@ object ToolInstaller {
                 Log.w(TAG, "下载失败 ${it.javaClass.simpleName}")
                 if (info.source.isNotBlank()) unavailable = when (it) {
                     is NoCloudPackage -> it.reason
-                    is java.io.IOException -> null
+                    is PackageTransfer.Stopped -> null
+                    is java.io.IOException -> if (tool != migration) "云端下载中断" else null
                     else -> null
                 }
                 false
@@ -406,12 +407,18 @@ object ToolInstaller {
             unavailable?.let { reason ->
                 set(tool.id, cur.copy(busy = false, remote = null))
                 check(ctx, tool, githubOnly = true)
-                if (info.current(AppEndpoints.toolsBase(ctx), AppEndpoints.authEpoch))
-                    set(tool.id, st(tool.id).copy(text = "$reason，" + st(tool.id).text))
+                if (info.current(AppEndpoints.toolsBase(ctx), AppEndpoints.authEpoch)) {
+                    val next = st(tool.id)
+                    val alternate = next.remote
+                    if (alternate != null && alternate.source.isBlank() && alternate.versionName == info.versionName &&
+                        alternate.sha256.equals(info.sha256, true) && alternate.appOnly == info.appOnly) {
+                        installChecked(ctx, tool, alternate, next)
+                    } else set(tool.id, next.copy(text = "$reason，" + next.text))
+                }
                 return
             }
             val message = when (val e = failure) {
-                is PackageTransfer.Stopped -> "已取消，点安装或更新可继续"
+                is PackageTransfer.Stopped -> "下载已暂停"
                 is PackageTransfer.Invalid -> e.hint
                 else -> "下载中断，重试可续传。也可扫码下载"
             }
@@ -459,6 +466,14 @@ object ToolInstaller {
         if (info.appOnly && !withContext(Dispatchers.IO) { canReuseModel(ctx, tool) }) {
             apk.delete()
             set(tool.id, UiState(text = "本地模型状态已变化，请重新检查以获取完整包"))
+            return
+        }
+        InstallAccess.pauseReason(ctx)?.let {
+            set(tool.id, cur.copy(busy = false, text = "已下载，$it，点安装或更新继续"))
+            return
+        }
+        if (!InstallAccess.ready(ctx)) {
+            set(tool.id, cur.copy(busy = false, text = "已下载，授权后点安装或更新继续"))
             return
         }
         set(tool.id, st(tool.id).copy(progress = 100, text = "等待系统确认安装…"))
@@ -596,10 +611,18 @@ object ToolInstaller {
 
     private suspend fun download(ctx: Context, tool: Tool, info: Info, out: File, onProgress: (Int, String) -> Unit) {
         val job = kotlin.coroutines.coroutineContext
+        if (info.source.isBlank()) {
+            val cancelled = { !job.isActive || !info.current(AppEndpoints.toolsBase(ctx), AppEndpoints.authEpoch) }
+            CommunityReleases.transfer(info.url, cancelled) { url ->
+                val line = CommunityReleases.line(url)
+                PackageTransfer.receive(tool.id, out, info.sha256, info.size, maxToolBytes(tool), cancelled,
+                    { p, msg -> onProgress(p, "$line · $msg") }) { CommunityReleases.open(url, it) }
+            }
+            return
+        }
         PackageTransfer.receive(tool.id, out, info.sha256, info.size, maxToolBytes(tool),
             { !job.isActive || !info.current(AppEndpoints.toolsBase(ctx), AppEndpoints.authEpoch) }, onProgress) { offset ->
-            val conn = if (info.source.isBlank()) CommunityReleases.open(info.url, offset)
-            else (URL(info.url).openConnection() as HttpURLConnection).apply {
+            val conn = (URL(info.url).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15_000
                 readTimeout = 30_000
                 instanceFollowRedirects = false

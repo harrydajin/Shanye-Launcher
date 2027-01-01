@@ -94,11 +94,11 @@ object ServiceProbe {
                 val url = "$tools/island.json"
                 val res = request(ctx, url, "GET", AppEndpoints.toolToken(ctx, url))
                 out.add(Item("云端工具", res.ok, when (res.code) {
-                    in 200..299 -> "灵动岛清单可达，桌面更新走 GitHub"
-                    404, 410 -> "未提供灵动岛，检查更新时可从 GitHub 获取"
+                    in 200..299 -> "灵动岛清单可达，桌面更新走 CNB / GitHub"
+                    404, 410 -> "未提供灵动岛，检查更新时可从 CNB / GitHub 获取"
                     else -> res.detail
                 }, res.code == 401))
-            } else out.add(Item("更新与工具", true, "使用 GitHub，手动检查时联网"))
+            } else out.add(Item("更新与工具", true, "使用 CNB / GitHub，手动检查时联网"))
         } else {
             val manifest = AppEndpoints.updateManifestUrl(ctx)
             if (manifest.isBlank()) {

@@ -198,6 +198,8 @@ class VoiceActivity : Activity() {
         themeMode = VoiceTheme.themeMode(this)
         if (savedInstanceState != null) {
             currentPage = savedInstanceState.getInt(KEY_CURRENT_PAGE, pageStatus)
+        } else if (intent?.getStringExtra("extension_page") == "models") {
+            currentPage = pageEngine
         } else if (intent?.getStringExtra("extension_page") == "aec") {
             currentPage = pageAec
         } else if (intent?.getStringExtra("extension_page") == "wake") {
@@ -280,6 +282,7 @@ class VoiceActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.getStringExtra("extension_page") == "models") showPage(pageEngine)
         if (intent.getStringExtra("extension_page") == "aec") showPage(pageAec)
         if (intent.getStringExtra("extension_page") == "wake") showPage(pageWake)
     }
@@ -1252,7 +1255,20 @@ class VoiceActivity : Activity() {
             }
         }
         checkModelsButton = action("检查模型更新") { checkModels() }
-        cancelModelButton = action("取消下载") { ModelDownloader.cancel() }
+        modelBar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).also {
+            it.max = 100
+            resources.addView(it, LinearLayout.LayoutParams(-1, dp(10)))
+        }
+        pauseModelButton = action("暂停下载", true) {
+            val partial = ModelDownloader.resumable
+            if (partial != null) ModelDownloader.download(applicationContext, partial, ::modelResult)
+            else ModelDownloader.pause()
+            refreshModels()
+        }
+        cancelModelButton = action("取消下载") {
+            if (ModelDownloader.resumable != null) ModelDownloader.discard(this) else ModelDownloader.cancel()
+            refreshModels()
+        }
         restoreModelButton = action("恢复内置 Sherpa") { restoreModels(force = true) }
         importModelButton = action("从文件导入模型 ZIP") { pickLocalModel() }
         col.addView(resources, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
@@ -2135,6 +2151,8 @@ class VoiceActivity : Activity() {
 
     private var voskButton: TextView? = null
     private var checkModelsButton: TextView? = null
+    private var modelBar: android.widget.ProgressBar? = null
+    private var pauseModelButton: TextView? = null
     private var cancelModelButton: TextView? = null
     private var restoreModelButton: TextView? = null
     private var importModelButton: TextView? = null
@@ -2143,12 +2161,18 @@ class VoiceActivity : Activity() {
         modelSummary?.text = ModelDownloader.summary(this)
         val busy = ModelDownloader.downloading
         val online = ModelDownloader.transfer != null
-        voskButton?.visibility = if (!VoiceEngine.isModelReady(this) && !online) View.VISIBLE else View.GONE
-        cancelModelButton?.visibility = if (online) View.VISIBLE else View.GONE
+        val paused = ModelDownloader.resumable != null
+        voskButton?.visibility = if (!VoiceEngine.isModelReady(this) && !online && !paused) View.VISIBLE else View.GONE
+        val controls = if (ModelDownloader.fetching || paused) View.VISIBLE else View.GONE
+        modelBar?.visibility = controls
+        modelBar?.progress = ModelDownloader.progress
+        pauseModelButton?.visibility = controls
+        pauseModelButton?.text = if (paused) "继续下载" else "暂停下载"
+        cancelModelButton?.visibility = controls
         restoreModelButton?.visibility = if (ModelDownloader.bundled(this)) View.VISIBLE else View.GONE
         for (btn in listOfNotNull(voskButton, checkModelsButton, importModelButton, restoreModelButton)) {
-            btn.isEnabled = !busy
-            btn.alpha = if (busy) 0.55f else 1f
+            btn.isEnabled = !busy && !paused
+            btn.alpha = if (busy || paused) 0.55f else 1f
         }
     }
 

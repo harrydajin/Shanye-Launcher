@@ -22,11 +22,9 @@ import kotlinx.coroutines.withContext
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 
-/** Only generate public GitHub asset links, even when a private mirror is configured. */
+/** Only generate verified, public full-package links, even when a private mirror is configured. */
 internal fun publicQr(link: String): Bitmap {
-    val uri = java.net.URI(link)
-    require(link.startsWith(CommunityReleases.PAGE + "/download/") && uri.query == null && uri.fragment == null &&
-        uri.path.substringAfterLast('/').matches(Regex("Shanye-[a-zA-Z0-9_.-]+[.]apk")))
+    require(link == CommunityReleases.manualUrl(link, CommunityReleases.line(link) == "GitHub"))
     val matrix = QRCodeWriter().encode(link, BarcodeFormat.QR_CODE, 384, 384)
     val pixels = IntArray(384*384) { if (matrix[it%384,it/384]) android.graphics.Color.BLACK else android.graphics.Color.WHITE }
     return Bitmap.createBitmap(pixels,384,384,Bitmap.Config.ARGB_8888)
@@ -41,37 +39,37 @@ internal fun ToolDetails(tool:ToolInstaller.Tool, title:String, installed:String
     val chip = listOfNotNull(installed.takeIf { it.isNotBlank() && it != "—" }?.let { "本机 $it" },
         info?.let { "可用 " + it.versionName },
         info?.abi?.takeIf { it.isNotBlank() } ?: if (tool.id == "voice") ToolInstaller.toolAbis(ctx).firstOrNull() else null,
+        info?.let { if (it.source.isBlank()) CommunityReleases.line(it.url) else "云端" },
+        if (tool.id == "voice" && info != null) (if (info.appOnly) "轻量更新" else "完整包") else null,
         info?.size?.takeIf { it > 0 }?.let { PackageTransfer.size(it) })
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 60.dp),
         verticalAlignment = Alignment.CenterVertically) {
         if (chip.isNotEmpty()) Text(chip.joinToString("  ·  "), fontSize=13.sp,color=t.textSecondary)
         TextButton(onClick={mode="更新日志"}) { Text("更新日志",color=t.accent) }
         TextButton(onClick={mode="扫码下载"}) { Text("扫码下载",color=t.accent) }
-        if (state.busy && PackageTransfer.active(tool.id)) TextButton(onClick={PackageTransfer.cancel(tool.id)}) {
-            Text("取消下载",color=t.accent)
-        }
     }
     if (mode.isBlank()) return
     val qr = mode == "扫码下载"
     val fromCloud = info?.source?.isNotBlank() == true
-    var text by remember(mode) { mutableStateOf("正在读取…") }
-    var bitmap by remember(mode) { mutableStateOf<Bitmap?>(null) }
-    var openPage by remember(mode) { mutableStateOf(false) }
-    LaunchedEffect(mode, info) {
+    var github by remember(mode) { mutableStateOf(false) }
+    var text by remember(mode, info, github) { mutableStateOf("正在读取…") }
+    var bitmap by remember(mode, info, github) { mutableStateOf<Bitmap?>(null) }
+    var openPage by remember(mode, info, github) { mutableStateOf(false) }
+    LaunchedEffect(mode, info, github) {
         val result = withContext(Dispatchers.IO) {
             runCatching {
                 val cached = info?.takeIf { it.source.isBlank() }
                 if (qr) {
                     val asset = if (cached == null) CommunityReleases.select(CommunityReleases.fetch(),tool.id,ToolInstaller.toolAbis(ctx)) else null
-                    val link = cached?.url ?: requireNotNull(asset).url
+                    val link = CommunityReleases.manualUrl(cached?.url ?: requireNotNull(asset).url, github)
                     val block = ToolInstaller.unsupported(ctx,tool,cached?.versionName ?: asset?.versionName.orEmpty())
                     if (block != null) return@runCatching ("当前公开安装包不适合这台车机。"+block) to null
-                    link.substringAfterLast('/') + "\n仅供手机下载，复制到 U 盘后在车机安装。" to publicQr(link)
+                    link.substringAfterLast('/') + "\n完整安装包，手机下载后可用 U 盘在车机安装。" to publicQr(link)
                 } else {
                     val topic = mapOf("voice" to "语音", "wallpaper" to "壁纸", "obdbridge" to "车况", "island" to "灵动岛")[tool.id] ?: title
                     val local = ctx.assets.list("release-notes").orEmpty().sortedDescending().flatMap { file ->
                         ctx.assets.open("release-notes/$file").bufferedReader().use { input ->
-                            ChangeLog.lines(input.readText()).filter { topic in it.title }.map {
+                            ChangeLog.forTool(input.readText(), topic).map {
                                 file.removePrefix("release-v").removeSuffix(".md")+"  ·  "+it.title+"\n"+it.text
                             }
                         }
@@ -81,7 +79,7 @@ internal fun ToolDetails(tool:ToolInstaller.Tool, title:String, installed:String
                         cached != null && cached.isNewer(state.localCode,state.localName) && state.localCode > 0 ->
                             runCatching {
                                 val tag = CommunityReleases.select(CommunityReleases.fetch(),"app",emptyList()).versionName
-                                ChangeLog.lines(CommunityReleases.releaseNotes(tag)).filter { topic in it.title }
+                                ChangeLog.forTool(CommunityReleases.releaseNotes(tag), topic)
                                     .joinToString("\n") { it.title + "  " + it.text }
                             }.getOrDefault("")
                         else -> ""
@@ -93,15 +91,26 @@ internal fun ToolDetails(tool:ToolInstaller.Tool, title:String, installed:String
             }
         }
         result.onSuccess { text = it.first; bitmap = it.second }
-            .onFailure { text = "无法连接 GitHub，可用手机打开公共版本页选取对应安装包。"; openPage = qr }
+            .onFailure {
+                text = if (qr) "未能读取清单，请扫码打开公开版本页，选择完整安装包。" else "暂时无法读取更新日志"
+                openPage = qr
+            }
     }
     AlertDialog(onDismissRequest={mode=""}, containerColor=t.surface.copy(alpha=1f),
         title={ Text("$title · $mode", color=t.textPrimary) },
         text={ Column(Modifier.verticalScroll(rememberScrollState())) {
-            bitmap?.let { Image(it.asImageBitmap(), "GitHub 下载二维码", Modifier.size(205.dp).align(Alignment.CenterHorizontally),filterQuality=FilterQuality.None) }
-            if (openPage) Image(androidx.compose.ui.res.painterResource(com.example.carlauncher.R.drawable.project_release_qr),
-                "GitHub 版本页",Modifier.size(186.dp).align(Alignment.CenterHorizontally))
+            if (qr) Row(Modifier.align(Alignment.CenterHorizontally)) {
+                listOf("CNB 国内", "GitHub").forEachIndexed { i, name ->
+                    TextButton(onClick = { github = i == 1 }) {
+                        Text(if (github == (i == 1)) "✓ $name" else name, color = if (github == (i == 1)) t.accent else t.textSecondary)
+                    }
+                }
+            }
+            bitmap?.let { Image(it.asImageBitmap(), "完整包下载二维码", Modifier.size(205.dp).align(Alignment.CenterHorizontally),filterQuality=FilterQuality.None) }
+            if (openPage) Image(androidx.compose.ui.res.painterResource(if (github)
+                com.example.carlauncher.R.drawable.project_release_qr else com.example.carlauncher.R.drawable.project_cnb_qr),
+                "公开版本页",Modifier.size(186.dp).align(Alignment.CenterHorizontally))
             Text(text,color=t.textSecondary,fontSize=15.sp,lineHeight=23.sp)
-            if (qr) Text("仅链接 GitHub 公开版本，云端安装请使用工具页的安装按钮。",color=t.textSecondary,fontSize=13.sp)
+            if (qr) Text("二维码只含公开地址。使用自建云端请点工具页的安装按钮。",color=t.textSecondary,fontSize=13.sp)
         } }, confirmButton={TextButton(onClick={mode=""}) {Text("关闭",color=t.accent)}})
 }

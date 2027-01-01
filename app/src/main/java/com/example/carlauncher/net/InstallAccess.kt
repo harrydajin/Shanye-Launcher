@@ -9,6 +9,21 @@ import android.widget.Toast
 import com.example.carlauncher.util.RootShell
 
 internal object InstallAccess {
+    internal fun pauseReason(moving: Boolean, navigating: Boolean, resumed: Boolean): String? = when {
+        moving -> "请停车后再确认安装"
+        navigating -> "请结束导航后再确认安装"
+        !resumed -> "请返回桌面设置确认安装"
+        else -> null
+    }
+
+    fun pauseReason(ctx: Context): String? {
+        val host = ctx as? androidx.activity.ComponentActivity
+        return pauseReason(com.example.carlauncher.scene.SceneSensors.movingNow(),
+            com.example.carlauncher.nav.NavStateRepo.state.value.active,
+            host != null && !host.isFinishing && host.hasWindowFocus() &&
+                host.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))
+    }
+
     fun ready(ctx: Context): Boolean {
         if (RootShell.isKnownRooted() ||
             runCatching { ctx.packageManager.canRequestPackageInstalls() }.getOrDefault(false)) return true

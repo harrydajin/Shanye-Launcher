@@ -2,6 +2,8 @@ package com.example.carlauncher.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -44,12 +46,12 @@ object ServiceAccessNav {
     }
 }
 
-/**
- * 开源构建首次启动的账号接入向导：
- * 解释账号服务 / 自建服务 / 仅本地三种用法，不强制用户配置服务器。
- */
+internal object FirstSetupNav {
+    var pending by androidx.compose.runtime.mutableStateOf(false)
+}
 @Composable
 fun ServiceOnboardingDialog(
+    onGuide: () -> Unit,
     onConfigure: () -> Unit,
     onLocalOnly: () -> Unit,
     onDismiss: () -> Unit
@@ -58,56 +60,40 @@ fun ServiceOnboardingDialog(
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         Box(
             Modifier
-                .fillMaxWidth(0.86f)
+                .fillMaxWidth()
                 .clip(RoundedCornerShape(themeShapes().cardCorner))
                 .background(t.surface)
                 .cardStroke(RoundedCornerShape(themeShapes().cardCorner), t.hairline)
                 .padding(24.dp)
         ) {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
-                    text = "选择使用方式",
+                    text = "欢迎使用山野桌面",
                     color = t.textPrimary,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.SemiBold
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "桌面默认在本地运行。无需账号，安装后即可使用。",
+                    text = "停车后用几步选好常用应用和权限。也可以跳过，稍后在「设置 → 常用」继续。",
                     color = t.textSecondary,
                     fontSize = 14.sp,
                     lineHeight = 21.sp
                 )
                 Spacer(Modifier.height(12.dp))
-                OnboardingLine("在「设置 → 常用 → 首次设置与权限」按需授权。灵动岛、语音和壁纸可在「工具」安装。")
+                OnboardingLine("先试用桌面，再选择默认桌面、导航和音乐。灵动岛、语音和壁纸可按需安装。")
                 Spacer(Modifier.height(8.dp))
                 OnboardingLine("离线唤醒与常用指令无需账号。AI 对话、语音选点和云端资源可在「设置 → 云端服务」按需配置。")
                 Spacer(Modifier.height(18.dp))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    PressableBox(onClick = onLocalOnly) {
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(themeShapes().chipCorner))
-                                .background(t.textPrimary.copy(alpha = 0.06f))
-                                .padding(horizontal = 18.dp, vertical = 11.dp)
-                        ) {
-                            Text("仅本地使用", color = t.textSecondary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                        }
+                PressableBox(onClick = onGuide) {
+                    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(themeShapes().chipCorner))
+                        .background(t.accent).padding(14.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                        Text("开始设置", color = t.onAccent, fontSize = 17.sp, fontWeight = FontWeight.Medium)
                     }
-                    Spacer(Modifier.width(10.dp))
-                    PressableBox(onClick = onConfigure) {
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(themeShapes().chipCorner))
-                                .background(t.accentSoft)
-                                .padding(horizontal = 20.dp, vertical = 11.dp)
-                        ) {
-                            Text("连接云端", color = t.accent, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                        }
-                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    androidx.compose.material3.TextButton(onClick = onLocalOnly) { Text("跳过，仅本地使用", color = t.textSecondary) }
+                    androidx.compose.material3.TextButton(onClick = onConfigure) { Text("连接云端", color = t.accent) }
                 }
             }
         }

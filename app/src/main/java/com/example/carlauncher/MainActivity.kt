@@ -3186,6 +3186,14 @@ private fun CarRootV2(pageState: MutableState<Page>) {
         ?: remember { mutableStateOf(false) }
     if (serviceOnboardingVisible.value && !rootNoticeVisible.value) {
         ServiceOnboardingDialog(
+            onGuide = {
+                AppEndpoints.markServiceOnboardingDone(ctx)
+                serviceOnboardingVisible.value = false
+                com.example.carlauncher.ui.FirstSetupNav.pending = true
+                ctx.startActivity(Intent(ctx, MainActivity::class.java)
+                    .putExtra(MainActivity.EXTRA_PAGE, "settings")
+                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            },
             onConfigure = {
                 AppEndpoints.markServiceOnboardingDone(ctx)
                 serviceOnboardingVisible.value = false

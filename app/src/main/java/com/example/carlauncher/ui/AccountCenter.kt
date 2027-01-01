@@ -590,7 +590,7 @@ fun AccountCenterSection() {
             if (extensionBase != null && !hasCredential && (mode != ServiceMode.CUSTOM ||
                     prefs.customVoiceBase != extensionBase || prefs.customContentBase != extensionBase ||
                     prefs.customGeoBase != extensionBase || prefs.customReleaseBase.isNotBlank())) {
-                SettingRow(title = "使用本机云端扩展", desc = "接入 $extensionBase，工具优先从云端获取，桌面更新仍走 GitHub",
+                SettingRow(title = "使用本机云端扩展", desc = "接入 $extensionBase，工具优先从云端获取，桌面更新仍走 CNB / GitHub",
                     state = "接入", ok = false) {
                     if (com.example.carshared.LocalExtensions.cloud(ctx) == extensionBase) {
                         connect(extensionBase, true)
@@ -620,7 +620,7 @@ fun AccountCenterSection() {
                     value = quickDraft,
                     placeholder = "cloud.example.com",
                     hint = if (configured) "连接成功后会替换各项地址。换站点需重新登录。"
-                    else "填入域名可连接语音、壁纸和地点搜索。桌面默认从 GitHub 更新，工具优先查云端。"
+                    else "填入域名可连接语音、壁纸和地点搜索。桌面默认从 CNB / GitHub 更新，工具优先查云端。"
                 ) { if (!connecting && it.length <= 180) { quickDraft = it; connectError = null } }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (!showAdvanced) {
@@ -674,7 +674,7 @@ fun AccountCenterSection() {
                     label = "更新与工具（独立发布源）",
                     value = releaseDraft,
                     placeholder = "https://cloud.example.com",
-                    hint = "留空时桌面更新走 GitHub，工具优先查已配置的云端，缺包时查 GitHub"
+                    hint = "留空时桌面更新走 CNB / GitHub，工具优先查已配置的云端，缺包时查 CNB / GitHub"
                 ) { if (it.length <= 180) releaseDraft = it }
                 Spacer(Modifier.height(6.dp))
                 if (hasRuntime || canPasswordLogin) ServiceAddressField(

@@ -88,6 +88,9 @@ class WallpaperPreviewActivity : Activity() {
     private var currentTab = 0
     private val downloading = HashSet<String>()
     private val downloadProgress = HashMap<String, Int>()
+    private val downloadBars = HashMap<String, android.widget.ProgressBar>()
+    private val pauseRequests = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val finishingTransfers = HashSet<String>()
     private val cloudBadgeViews = HashMap<String, TextView>()
     private var loadGeneration = 0
     private var loadedThemeMode: String? = null
@@ -2623,6 +2626,7 @@ class WallpaperPreviewActivity : Activity() {
     private fun renderCloudList() {
         renderCategoryBar()
         cloudBadgeViews.clear()
+        downloadBars.clear()
         cloudListBox.removeAllViews()
         if (cloudItems.isEmpty()) {
             // 阻断/加载失败统一由顶部 cloudStatus 显示一次，列表区不再重复同一句提示
@@ -2680,6 +2684,9 @@ class WallpaperPreviewActivity : Activity() {
         val outdated = cloudOutdated(item)
         val localPath = cloudLocalPath(item)
         val isDownloading = downloading.contains(item.id)
+        val remaining = if (!isDownloading && !installed) CloudRepo.partial(this, item.sha256).length() else 0L
+        val paused = remaining in 1 until item.size
+        val saved = if (paused) (remaining * 100 / item.size).toInt() else 0
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = roundBg(
@@ -2731,6 +2738,7 @@ class WallpaperPreviewActivity : Activity() {
 
         val badgeText = when {
             isDownloading -> "${downloadProgress[item.id] ?: 0}%"
+            paused -> "已暂停 · $saved%"
             installed -> "已下载"
             outdated -> "可更新"
             else -> formatSize(item.size)
@@ -2756,6 +2764,14 @@ class WallpaperPreviewActivity : Activity() {
             topMargin = dp(10)
             rightMargin = dp(10)
         })
+        if (paused || isDownloading) {
+            val bar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 100
+                progress = downloadProgress[item.id] ?: saved
+            }
+            downloadBars[item.id] = bar
+            previewBox.addView(bar, FrameLayout.LayoutParams(-1, dp(8), Gravity.BOTTOM))
+        }
         card.addView(previewBox, LinearLayout.LayoutParams(-1, dp(198)))
 
         val titleRow = LinearLayout(this).apply {
@@ -2774,10 +2790,16 @@ class WallpaperPreviewActivity : Activity() {
 
         if (isDownloading) {
             titleRow.addView(TextView(this).apply {
-                text = "下载中…"
-                setTextColor(Color.parseColor("#8FA3B8"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                setPadding(dp(8), dp(4), dp(8), dp(4))
+                text = if (item.id in finishingTransfers) "处理中…" else if (item.id in pauseRequests) "暂停中…" else "暂停"
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setPadding(dp(16), dp(8), dp(16), dp(8))
+                setOnClickListener {
+                    if (item.id !in finishingTransfers) {
+                        pauseRequests.add(item.id)
+                        text = "暂停中…"
+                    }
+                }
             })
         } else if (installed) {
             titleRow.addView(TextView(this).apply {
@@ -2793,6 +2815,28 @@ class WallpaperPreviewActivity : Activity() {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 setPadding(dp(4), dp(4), dp(4), dp(4))
                 setOnClickListener { openDetail(localPath, item.title) }
+            })
+        } else if (paused) {
+            titleRow.addView(TextView(this).apply {
+                text = "取消"
+                setTextColor(Color.parseColor("#E9A6A6"))
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                setOnClickListener {
+                    android.app.AlertDialog.Builder(this@WallpaperPreviewActivity)
+                        .setMessage("清除已下载的部分？已安装的壁纸不受影响。")
+                        .setNegativeButton("保留进度", null)
+                        .setPositiveButton("取消下载") { _, _ ->
+                            if (item.sha256 !in activeDigests) CloudRepo.partial(context, item.sha256).delete()
+                            renderCloudList()
+                        }.show()
+                }
+            })
+            titleRow.addView(TextView(this).apply {
+                text = "继续"
+                setTextColor(Color.WHITE)
+                background = roundBg(Color.parseColor("#3459AE"), dp(9).toFloat())
+                setPadding(dp(16), dp(8), dp(16), dp(8))
+                setOnClickListener { startCloudDownload(item) }
             })
         } else if (outdated) {
             titleRow.addView(TextView(this).apply {
@@ -2841,9 +2885,11 @@ class WallpaperPreviewActivity : Activity() {
 
     private fun startCloudDownload(item: CloudWallpaper) {
         if (downloading.contains(item.id)) return
+        if (!activeDigests.add(item.sha256)) { toast("此壁纸正在处理，请稍后刷新"); return }
+        pauseRequests.remove(item.id)
         val wasUpdate = cloudOutdated(item)
         downloading.add(item.id)
-        downloadProgress[item.id] = 0
+        downloadProgress[item.id] = (CloudRepo.partial(this,item.sha256).length() * 100 / item.size).toInt().coerceIn(0,100)
         renderCloudList()
         Thread {
             val isMtFuji = item.kind == "mtfuji"
@@ -2856,13 +2902,20 @@ class WallpaperPreviewActivity : Activity() {
             var ok = false
             var err = ""
             try {
-                ok = CloudRepo.download(applicationContext, item.url, part, item.size, item.sha256) { p ->
+                ok = CloudRepo.download(applicationContext, item.url, part, item.size, item.sha256, check = {
+                    if (item.id in pauseRequests || isDestroyed) throw java.util.concurrent.CancellationException()
+                }) { tick ->
                     runOnUiThread {
-                        downloadProgress[item.id] = p
-                        cloudBadgeViews[item.id]?.text = if (p >= 0) "$p%" else "下载中"
+                        downloadProgress[item.id] = tick.percent
+                        downloadBars[item.id]?.progress = tick.percent
+                        cloudBadgeViews[item.id]?.text = tick.label()
                     }
                 }
                 if (ok) {
+                    runOnUiThread {
+                        finishingTransfers.add(item.id)
+                        if (!isDestroyed) renderCloudList()
+                    }
                     if (part.length() < 1024) throw IllegalStateException("文件不完整")
                     if (item.fileExt.equals("mpkg",true)) MpkgHeader.validateContent(part)
                     if (isMtFuji) {
@@ -2895,9 +2948,13 @@ class WallpaperPreviewActivity : Activity() {
                 err = t.message ?: "下载失败"
                 part.delete()
             }
+            activeDigests.remove(item.sha256)
             runOnUiThread {
                 downloading.remove(item.id)
                 downloadProgress.remove(item.id)
+                finishingTransfers.remove(item.id)
+                val paused = pauseRequests.remove(item.id)
+                if (isDestroyed) return@runOnUiThread
                 if (ok) {
                     toast(
                         if (wasUpdate) "已更新「${item.title}」，重新应用后生效"
@@ -2907,7 +2964,7 @@ class WallpaperPreviewActivity : Activity() {
                     updateCloudStatus()
                     renderCloudList()
                 } else {
-                    toast("下载失败：${err.ifBlank { "请检查网络后重试" }}")
+                    toast(if (paused) "下载已暂停" else "下载失败：${err.ifBlank { "请检查网络后重试" }}")
                     renderCloudList()
                 }
             }
@@ -3057,6 +3114,7 @@ class WallpaperPreviewActivity : Activity() {
     }
 
     companion object {
+        private val activeDigests = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
         private const val REQ_IMPORT = 4101
         private const val REQ_LIVE = 4102
         private const val DRAG_MIME = "application/x-shanmo-wallpaper"

@@ -1,5 +1,7 @@
 package com.example.carwallpaper
 
+import com.example.carshared.ResourceTransfer
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -241,13 +243,14 @@ object CloudRepo {
      * 下载场景包到 .part 临时文件，进度 0..100。
      * 强制要求预期大小与 SHA-256，超限或校验失败时删除临时文件并抛异常。
      */
-    fun download(
+    internal fun download(
         ctx: Context,
         url: String,
         out: File,
         expectedSize: Long,
         expectedSha256: String,
-        onProgress: (Int) -> Unit,
+        check: () -> Unit,
+        onProgress: (ResourceTransfer.Progress) -> Unit,
     ): Boolean {
         if (expectedSize <= 0L || expectedSize > MAX_PACKAGE_BYTES) {
             throw IllegalArgumentException("壁纸文件大小无效")
@@ -256,54 +259,36 @@ object CloudRepo {
         if (!SHA256_RE.matches(expectedSha256)) throw IllegalArgumentException("壁纸缺少有效校验值")
         if (!sameOrigin(ctx, url)) throw IllegalArgumentException("壁纸地址不在当前服务器")
         out.parentFile?.mkdirs()
-        val conn = openHttp(ctx, url, 10_000, 30_000).apply {
-            setRequestProperty("Cache-Control", "no-cache")
-        }
-        var success = false
-        try {
-            val code = conn.responseCode
-            if (code == 401 || code == 403) throw IllegalStateException(ServiceConfigWire.rejection(code))
-            if (code != HttpURLConnection.HTTP_OK) {
-                throw IllegalStateException("HTTP $code")
+        val partial = partial(ctx, expectedSha256)
+        val offset = partial.length().takeIf { it in 1 until expectedSize } ?: 0L
+        fun load(begin: Long): Boolean {
+            check()
+            val conn = openHttp(ctx, url, 10_000, 30_000).apply {
+                setRequestProperty("Cache-Control", "no-cache")
+                setRequestProperty("Accept-Encoding", "identity")
+                if (begin > 0) setRequestProperty("Range", "bytes=$begin-")
             }
-            val total = conn.contentLengthLong
-            if (total > 0 && total != expectedSize) {
-                throw IllegalStateException("文件大小不符")
-            }
-            val md = MessageDigest.getInstance("SHA-256")
-            var read = 0L
-            var lastPct = -2
-            conn.inputStream.use { input ->
-                FileOutputStream(out).use { fos ->
-                    val buf = ByteArray(64 * 1024)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        read += n
-                        if (read > expectedSize || read > MAX_PACKAGE_BYTES) {
-                            throw IOException("文件超过大小上限")
-                        }
-                        fos.write(buf, 0, n)
-                        md.update(buf, 0, n)
-                        val p = ((read * 100) / expectedSize).toInt().coerceIn(0, 100)
-                        if (p != lastPct) {
-                            lastPct = p
-                            onProgress(p)
-                        }
-                    }
+            try {
+                val code = conn.responseCode
+                if (code == 401 || code == 403) throw IllegalStateException(ServiceConfigWire.rejection(code))
+                if (code == 416 && begin > 0) return false
+                val start = ResourceTransfer.start(begin, expectedSize, code,
+                    conn.getHeaderField("Content-Range"), conn.contentLengthLong)
+                conn.inputStream.use {
+                    ResourceTransfer.copy(it, partial, start, expectedSize, expectedSha256, check, onProgress)
                 }
-            }
-            if (read != expectedSize) throw IOException("文件不完整")
-            val actual = md.digest().joinToString("") { "%02x".format(it) }
-            if (!actual.equals(expectedSha256, ignoreCase = true)) {
-                throw IOException("文件校验不通过")
-            }
-            success = true
-            return true
-        } finally {
-            conn.disconnect()
-            if (!success) out.delete()
+                return true
+            } finally { conn.disconnect() }
         }
+        if (!load(offset)) load(0L)
+        check()
+        if (!partial.renameTo(out)) throw IOException("保存壁纸失败，请检查空间")
+        return true
+    }
+
+    fun partial(ctx: Context, digest: String): File {
+        require(SHA256_RE.matches(digest))
+        return File(ctx.cacheDir, "scene-$digest.part")
     }
 
     private fun openHttp(ctx: Context, url: String, connectMs: Int, readMs: Int): HttpURLConnection {
