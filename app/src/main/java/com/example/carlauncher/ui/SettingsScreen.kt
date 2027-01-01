@@ -1886,7 +1886,7 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                     SettingRow(
                         title = "检查工具更新",
                         desc = if (github) "CNB 国内优先，GitHub 备用。点击检查或安装时联网，无需登录"
-                            else "优先云端。缺包、无权访问或无法连接时，单独从 CNB 或 GitHub 查找社区版。",
+                            else "优先从云端检查各工具。缺少安装包或无法访问时，先查 CNB，再查 GitHub。",
                         state = if (busy) "进行中" else "检查", ok = !busy
                     ) {
                         if (!busy) scope.launch { ToolInstaller.checkAll(ctx) }

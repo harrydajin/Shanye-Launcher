@@ -19,7 +19,7 @@ import java.security.MessageDigest
 /**
  * 在线更新。
  *
- * 自建源以 versionCode 为准。没有配置发布源时，只在用户点按后匿名取社区版校验清单。
+ * 自建源以 versionCode 为准。公共源匿名获取校验清单，优先 CNB，GitHub 备用。
  * 公共源先按三段数字版本提示，下载后核对归档 versionName、递增 versionCode 及签名。
  *
  * 装的时候优先走 root 静默装（这台车机有 su），装完由 `LauncherGuardService`
