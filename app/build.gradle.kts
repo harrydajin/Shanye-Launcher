@@ -83,6 +83,17 @@ val prepareCommandSounds by tasks.registering {
 
 tasks.named("preBuild") { dependsOn(prepareCommandSounds) }
 
+// Reuse the same user-facing release notes in the APK and on the release page.
+val releaseAssets = layout.buildDirectory.dir("generated/releaseNotes")
+val prepareReleaseNotes by tasks.registering(Sync::class) {
+    from(rootProject.file("docs")) {
+        include("release-v*.md")
+        into("release-notes")
+    }
+    into(releaseAssets)
+}
+tasks.named("preBuild") { dependsOn(prepareReleaseNotes) }
+
 // MiSans 可作为应用字体嵌入。源码不分发独立字库，未放置字体文件时仍能构建。
 val hasMiSans = file("src/main/res/font/misans_vf.ttf").isFile
 
@@ -93,10 +104,10 @@ android {
     defaultConfig {
         applicationId = "com.example.carlauncher"
         buildConfigField("int", "MISANS_FONT", if (hasMiSans) "R.font.misans_vf" else "0")
-        minSdk = 26          // 7862 / Android 10 起步
+        minSdk = 26          // Android 8.0
         targetSdk = 34
-        versionCode = 509
-        versionName = "0.7.53"
+        versionCode = 510
+        versionName = "0.7.54"
     }
 
     signingConfigs {
@@ -138,6 +149,7 @@ android {
     sourceSets {
         getByName("main") {
             resources.srcDir(commandSounds)
+            assets.srcDir(releaseAssets)
             java.srcDir("$rootDir/shared/src/main/java")
             java.srcDir("$rootDir/shared-ui/src/main/java")
         }
@@ -175,6 +187,7 @@ android {
 }
 
 dependencies {
+    implementation("com.google.zxing:core:3.5.3")
     implementation(platform("androidx.compose:compose-bom:2024.02.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")

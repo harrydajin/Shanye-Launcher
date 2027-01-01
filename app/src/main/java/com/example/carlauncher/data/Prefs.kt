@@ -736,7 +736,11 @@ object Prefs {
     private const val KEY_CONFIG_SCHEMA = "_config_schema"
 
     // 备份和诊断包都不能携带账号、加密凭据或其服务地址。导入旧备份也不能覆盖当前登录环境。
-    private fun localServicePreference(key: String) = key.startsWith("svc_") || key == "server_base_url"
+    private fun localOnly(key: String, theme: Boolean) = if (theme) {
+        key == "lat" || key == "lon"
+    } else key.startsWith("svc_") || key == "server_base_url" || key == KEY_CONFIG_SCHEMA ||
+        key == KEY_CORE_PERM_PROMPTED || key == KEY_NOTIF_PROMPTED || key == KEY_ROOT_NOTICE_SHOWN ||
+        key == KEY_HOME_SETTINGS_PENDING
     private const val THEME_PREFS = "car_theme"
     private const val THEME_PREFIX = "theme:"
 
@@ -766,7 +770,7 @@ object Prefs {
         val out = LinkedHashMap<String, String>()
         fun dump(p: android.content.SharedPreferences, prefix: String) {
             for ((k, v) in p.all) {
-                if (prefix.isEmpty() && (k == KEY_CONFIG_SCHEMA || localServicePreference(k))) continue
+                if (localOnly(k,prefix.isNotEmpty())) continue
                 ConfigCodec.encodeValue(v)?.let { out[prefix + k] = it }
             }
         }
@@ -784,7 +788,7 @@ object Prefs {
         for ((rawKey, raw) in data) {
             val isTheme = rawKey.startsWith(THEME_PREFIX)
             val key = if (isTheme) rawKey.removePrefix(THEME_PREFIX) else rawKey
-            if (key.isBlank() || key == KEY_CONFIG_SCHEMA || (!isTheme && localServicePreference(key))) continue
+            if (key.isBlank() || localOnly(key,isTheme)) continue
             val v = ConfigCodec.decodeValue(raw) ?: continue
             val e = if (isTheme) theme else main
             when (v) {

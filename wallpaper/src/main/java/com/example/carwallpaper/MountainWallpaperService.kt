@@ -315,6 +315,9 @@ class MountainWallpaperService : WallpaperService() {
         private var mirrorBlurRadius = FrostConfigStore.DEFAULT_RADIUS
         private var mirrorFrameFps = FrostConfigStore.DEFAULT_FPS
         // 运行时性能自动降级：超限时临时降低镜像帧率/宽度/模糊半径，30 秒后恢复
+        // Reduce the secondary mirror only. The actual wallpaper keeps its animation clock and resolution.
+        private val modestMirror = android.os.Build.VERSION.SDK_INT < 27 ||
+            this@MountainWallpaperService.getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice == true
         private var perfDegradeActive = false
         private var perfDegradeUntil = 0L
         // GPU 侧镜像模糊：2 遍可分离盒式模糊（每遍 H + V），在壁纸进程完成，
@@ -859,7 +862,7 @@ class MountainWallpaperService : WallpaperService() {
         }
 
         private fun applyMirrorRuntimeConfig(frostCfg: FrostConfig, now: Long) {
-            val degraded = perfDegradeActive && now < perfDegradeUntil
+            val degraded = modestMirror || (perfDegradeActive && now < perfDegradeUntil)
             val effFps = if (degraded) minOf(frostCfg.mirrorFps, 8) else frostCfg.mirrorFps
             val newInterval = FrostConfigStore.intervalMsForFps(effFps)
             if (effFps != mirrorFrameFps) {

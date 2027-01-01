@@ -71,7 +71,7 @@ object ConfigSnapshots {
     fun capture(ctx: Context, reason: String, force: Boolean = false): File? = runCatching {
         if (suppress && !force) return null
         val app = ctx.applicationContext
-        val entries = Prefs.exportAll(app)
+        val entries = PortableSettings.export(app)
         val pluginFile = File(app.filesDir, PLUGIN_CACHE)
         val pluginBytes = if (pluginFile.isFile) runCatching { pluginFile.readBytes() }.getOrNull() else null
         val fp = ConfigCodec.sha256(
@@ -115,7 +115,7 @@ object ConfigSnapshots {
         if (dec.entries.isEmpty()) return false
         val migrated = ConfigMigrations.migrateEntries(dec.entries, dec.schema)
         if (migrated.isEmpty()) return false
-        val n = Prefs.importAll(app, migrated)
+        val n = PortableSettings.restore(app, migrated)
         if (n <= 0) return false
         ConfigMigrations.markCurrent(app)
         val pluginSide = File(file.parentFile, file.nameWithoutExtension + SUFFIX_PLUGIN)

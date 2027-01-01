@@ -4,7 +4,7 @@
 
 ## 推荐使用构建工具
 
-首次搭建可[下载山野云端构建工具 1.4](https://github.com/harrydajin/Shanye-Launcher/releases/tag/v0.7.53)，按[中文使用指南](BUILDER.md)操作。图形版可在部署时设置首个账号，首页「管理车机账号」支持新增、重置密码、撤销会话及停用或恢复。Linux 本地终端运行 `python3 cloud_builder.py --local`。
+首次搭建可[下载山野云端构建工具 1.5](https://github.com/harrydajin/Shanye-Launcher/releases/tag/v0.7.54)，按[中文使用指南](BUILDER.md)操作。图形版可在部署时设置首个账号，首页「管理车机账号」支持新增、重置密码、撤销会话及停用或恢复。Linux 本地终端运行 `python3 cloud_builder.py --local`。
 
 ## 车机登录策略
 
@@ -89,6 +89,8 @@ docker compose exec relay python token_admin.py revoke --id ACCOUNT_ID --reason 
 ### 通用驾车预览
 
 桌面 0.7.42 增加只读的 POST /geo，保留旧版地点查询 GET /geo。更新同版本的 geo.py，重新构建并重启地理服务。网关应保持 HTTPS 和原有账号鉴权，转发 JSON 请求体，勿记录请求体。已部署的旧版服务需要单独升级。
+
+桌面 0.7.54 的连通性检查会使用 `GET /geo?probe=1`。新版地理服务在原有鉴权后返回布尔字段 `configured`，只检查是否填写高德 Web 服务 Key，不返回密钥、不消耗搜索额度。旧版缺少该字段时桌面会提示尚未核实。更新地理服务后，仍建议用一个公开地点验证上游接口和配额。
 
 沿用服务器上的 AMAP_KEY。请确认此 Web 服务 Key 可使用[坐标转换](https://lbs.amap.com/api/webservice/guide/api/convert)和[驾车路径规划 2.0](https://lbs.amap.com/api/webservice/guide/api/newroute)，并核对额度。一次在线预览会转换一次 Android 定位起点，再查询一次驾车路线。终点使用搜索结果中的高德坐标。客户端只接收距离、时长和最多 160 个示意点。接口不启动导航，不提供可直接交给地图的路线编号。普通选点和确认出发不依赖此新增接口。
 

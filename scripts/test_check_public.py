@@ -9,6 +9,12 @@ from check_public import scan
 
 
 class ReleaseChecks(unittest.TestCase):
+    def test_exclude_local_speech_resources(self):
+        for name in ("APK!/assets/ivw/keyword.dat", "APK!/assets/local.properties", "out/Private-wake.apk"):
+            errors = set()
+            scan(name, b"fixture", errors)
+            self.assertTrue(errors, name)
+
     def test_misans_only_in_attributed_launcher_resources(self):
         font = b"\x00\x01\x00\x00fixture"
         def apk(package, credit, path):

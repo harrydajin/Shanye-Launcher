@@ -43,12 +43,12 @@ object SherpaWake {
     private var spotter: KeywordSpotter? = null
     @Volatile
     private var running = false
-    internal data class Profile(val word: String, val useExtension: Boolean)
+    internal data class Profile(val word: String, val useExtension: Boolean, val detector: Boolean)
     @Volatile private var activeProfile: Profile? = null
     @Volatile
     private var onHit: (() -> Unit)? = null
     private var rec: AudioRecord? = null
-    private var stream: OnlineStream? = null
+    @Volatile private var stream: OnlineStream? = null
     private var worker: Thread? = null
     private var generation = 0
 
@@ -91,34 +91,31 @@ object SherpaWake {
 
     /**
      * 唤醒词和回声消除方案都没有改变时才复用当前监听。
-     * 非中文唤醒词或缺少模型时返回 false。
+     * 没有可用的唤醒服务且无法建立本地模型时返回 false。
      */
     fun start(ctx: Context, keyword: String, hit: () -> Unit): Boolean {
         val w = keyword.trim().ifBlank { VoiceBridge.WAKE_WORD }
         VoiceNative.detect(ctx)
         val useExtension = VoiceBridge.aecEngine(ctx) == VoiceBridge.AEC_UNISOUND
-        val profile = Profile(w, useExtension)
+        val profile = Profile(w, useExtension, WakeProvider.enabled(ctx))
         if (running && activeProfile == profile) {
             onHit = hit
             return true
         }
-        val keywordLine = SherpaKeyword.buildKeywordLine(ctx, w) ?: run {
-            Log.w(TAG, "唤醒词无法转换为 KWS 音素：$w")
-            return false
-        }
         if (running) stop()
-        if (!ensureInit(ctx)) return false
-        val kws = spotter ?: return false
-        val newStream = try {
-            kws.createStream(keywordLine)
-        } catch (t: Throwable) {
-            Log.w(TAG, "创建 KWS stream 失败", t)
-            return false
-        }
+        // Binding a separate detector does not require a Sherpa vocabulary or native model.
+        WakeProvider.start(ctx, w)
+        val newStream = runCatching {
+            val line = SherpaKeyword.buildKeywordLine(ctx,w)
+            if (line != null && ensureInit(ctx)) spotter?.createStream(line) else null
+        }.onFailure { Log.w(TAG, "备用唤醒引擎初始化失败", it) }.getOrNull()
+        val kws = spotter
+        if (newStream == null && !WakeProvider.connecting()) return false
         val stereoRec = openStereoRecord()
         val newRec = stereoRec ?: openMonoRecord()
         if (newRec == null) {
-            runCatching { newStream.release() }
+            WakeProvider.stop()
+            runCatching { newStream?.release() }
             Log.w(TAG, "开源唤醒麦克风打不开")
             return false
         }
@@ -126,7 +123,8 @@ object SherpaWake {
         try {
             newRec.startRecording()
         } catch (t: Throwable) {
-            runCatching { newStream.release() }
+            WakeProvider.stop()
+            runCatching { newStream?.release() }
             runCatching { newRec.release() }
             Log.w(TAG, "开源唤醒 startRecording 失败", t)
             return false
@@ -152,8 +150,8 @@ object SherpaWake {
 
     private fun runWorker(
         gen: Int,
-        kws: KeywordSpotter,
-        myStream: OnlineStream,
+        kws: KeywordSpotter?,
+        myStream: OnlineStream?,
         myRec: AudioRecord,
         stereo: Boolean,
         w: String,
@@ -171,9 +169,10 @@ object SherpaWake {
         } finally {
             runCatching { myRec.stop() }
             runCatching { myRec.release() }
-            runCatching { myStream.release() }
+            runCatching { myStream?.release() }
             synchronized(stateLock) {
                 if (gen == generation) {
+                    WakeProvider.stop()
                     running = false
                     if (rec === myRec) rec = null
                     if (stream === myStream) stream = null
@@ -184,7 +183,7 @@ object SherpaWake {
         }
     }
 
-    private fun pumpExtension(ctx: Context, gen: Int, kws: KeywordSpotter, stream: OnlineStream, rec: AudioRecord): Boolean {
+    private fun pumpExtension(ctx: Context, gen: Int, kws: KeywordSpotter?, stream: OnlineStream?, rec: AudioRecord): Boolean {
         val processor = VoiceNative.open(ctx) ?: return false
         try {
             val stereo = ByteArray(600 * 4)
@@ -222,7 +221,7 @@ object SherpaWake {
         }
     }
 
-    private fun pumpStereo(gen: Int, kws: KeywordSpotter, s: OnlineStream, r: AudioRecord) {
+    private fun pumpStereo(gen: Int, kws: KeywordSpotter?, s: OnlineStream?, r: AudioRecord) {
         var aec = 0L
         runCatching { SpeexAec.nativeCreate(AEC_FRAME, 8000, SR) }.onFailure {
             Log.w(TAG, "创建 Speex AEC 失败，开源兜底退化为直通", it)
@@ -283,7 +282,7 @@ object SherpaWake {
         }
     }
 
-    private fun pumpMono(gen: Int, kws: KeywordSpotter, s: OnlineStream, r: AudioRecord) {
+    private fun pumpMono(gen: Int, kws: KeywordSpotter?, s: OnlineStream?, r: AudioRecord) {
         val pcm = ShortArray(MONO_CHUNK)
         val floats = FloatArray(MONO_CHUNK)
         while (running && gen == generation && !fired.get()) {
@@ -296,8 +295,21 @@ object SherpaWake {
     }
 
     /** 送入一帧音频并解码；命中时触发一次回调并返回 true */
-    private fun feed(gen: Int, kws: KeywordSpotter, s: OnlineStream, samples: FloatArray): Boolean {
+    private fun feed(gen: Int, kws: KeywordSpotter?, s: OnlineStream?, samples: FloatArray): Boolean {
         if (!running || gen != generation || fired.get()) return true
+        when (WakeProvider.feed(samples)) {
+            WakeProvider.LISTENING -> return false
+            WakeProvider.HIT -> {
+                val callback = synchronized(stateLock) {
+                    if (gen != generation || !running || !fired.compareAndSet(false,true)) return true
+                    onHit
+                }
+                Log.i("WakeProvider", "local keyword hit")
+                callback?.invoke()
+                return true
+            }
+        }
+        if (kws == null || s == null) return !WakeProvider.connecting()
         s.acceptWaveform(samples, SR)
         while (running && gen == generation && kws.isReady(s)) {
             kws.decode(s)
@@ -322,6 +334,7 @@ object SherpaWake {
         val w: Thread?
         synchronized(stateLock) {
             if (!running && worker == null && rec == null) return
+            WakeProvider.stop()
             running = false
             generation++
             r = rec
@@ -339,10 +352,12 @@ object SherpaWake {
     }
 
     fun isRunning(): Boolean = running
+    fun fallbackReady() = running && stream != null
+    fun ready() = running && (stream != null || WakeProvider.ready())
 
-    fun matches(keyword: String, engine: String): Boolean {
+    fun matches(ctx: Context, keyword: String, engine: String): Boolean {
         val w = keyword.trim().ifBlank { VoiceBridge.WAKE_WORD }
-        return running && activeProfile == Profile(w, engine == VoiceBridge.AEC_UNISOUND)
+        return running && activeProfile == Profile(w, engine == VoiceBridge.AEC_UNISOUND, WakeProvider.enabled(ctx))
     }
 
     /** 释放模型，灭屏停服务时调用，避免常驻占内存 */
@@ -365,9 +380,13 @@ object SherpaWake {
             MediaRecorder.AudioSource.VOICE_RECOGNITION,
             MediaRecorder.AudioSource.MIC
         )) {
-            val r = runCatching {
+            val r = try {
                 AudioRecord(src, SR, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT, minBuf * 4)
-            }.getOrNull() ?: continue
+            } catch (_: SecurityException) {
+                return null
+            } catch (_: Exception) {
+                continue
+            }
             if (r.state == AudioRecord.STATE_INITIALIZED) {
                 Log.i(TAG, "开源唤醒录音源 source=$src stereo 16k（ch0=参考 ch1=麦克风）")
                 return r
@@ -385,9 +404,13 @@ object SherpaWake {
             MediaRecorder.AudioSource.MIC,
             MediaRecorder.AudioSource.VOICE_RECOGNITION
         )) {
-            val r = runCatching {
+            val r = try {
                 AudioRecord(src, SR, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuf * 4)
-            }.getOrNull() ?: continue
+            } catch (_: SecurityException) {
+                return null
+            } catch (_: Exception) {
+                continue
+            }
             if (r.state == AudioRecord.STATE_INITIALIZED) {
                 Log.i(TAG, "开源唤醒录音源 source=$src mono 16k（回落）")
                 return r

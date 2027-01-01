@@ -6,12 +6,14 @@ import android.net.Uri
 import android.os.Build
 import android.util.Log
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import com.example.carlauncher.util.RootShell
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
-import java.io.FileOutputStream
+import kotlinx.coroutines.isActive
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
@@ -25,7 +27,7 @@ import java.security.MessageDigest
  * 新增一个工具：在 [tools] 里加一条 Tool 描述即可，检查/下载/安装/打开全套复用。
  */
 object ToolInstaller {
-    private fun toolAbis(ctx: Context): List<String> {
+    internal fun toolAbis(ctx: Context): List<String> {
         val abis = Build.SUPPORTED_ABIS.toList()
         val ext = com.example.carshared.LocalExtensions
         return if (ext.nativeArm("armeabi-v7a", abis) && ext.installed(ctx, com.example.carshared.LocalExtensions.Module.VOICE))
@@ -99,6 +101,7 @@ object ToolInstaller {
         val sha256: String = "",
         val note: String = "",
         val source: String = "",
+        val abi: String = "",
         val checkedBase: String = source,
         val epoch: Long = AppEndpoints.authEpoch,
     ) {
@@ -120,6 +123,73 @@ object ToolInstaller {
 
     /** 每个工具一份独立状态，Compose 按 id 取 */
     val state = mutableStateMapOf<String, UiState>()
+
+    var batch by androidx.compose.runtime.mutableStateOf("")
+        private set
+    var batching by androidx.compose.runtime.mutableStateOf(false)
+        private set
+    private var stopBatch = false
+    fun cancelBatch() {
+        stopBatch = true
+        tools.forEach { PackageTransfer.cancel(it.id) }
+    }
+
+    fun unsupported(ctx: Context, tool: Tool, version: String = ""): String? {
+        if (otherSigner(ctx,tool)) return "签名不同，请先备份并迁移"
+        if (tool.id != "wallpaper") return null
+        if (Build.VERSION.SDK_INT < 29 && version.isNotBlank() && CommunityReleases.newer("0.2.86",version))
+            return "Android 8、9 请使用壁纸 0.2.86 或更新版本"
+        if (!ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LIVE_WALLPAPER))
+            return "系统未声明支持动态壁纸"
+        val es = ctx.getSystemService(android.app.ActivityManager::class.java)?.deviceConfigurationInfo?.reqGlEsVersion ?: 0
+        return if (es in 1 until 0x30000) "需要 OpenGL ES 3.0" else null
+    }
+
+    suspend fun updateAll(ctx: Context) {
+        if (batching || state.values.any { it.busy }) return
+        batching = true
+        stopBatch = false
+        batch = "正在检查已安装的工具…"
+        val done = mutableListOf<String>()
+        try {
+            val catalog = lazy { runCatching { CommunityReleases.fetch() } }
+            val epoch = AppEndpoints.authEpoch
+            val base = AppEndpoints.toolsBase(ctx)
+            for (tool in tools) {
+                if (stopBatch || base != AppEndpoints.toolsBase(ctx) || epoch != AppEndpoints.authEpoch) break
+                if (!isInstalled(ctx, tool.pkg)) continue
+                val title = when(tool.id) { "voice" -> "语音"; "island" -> "灵动岛"; "wallpaper" -> "壁纸"; else -> "车况桥" }
+                batch = "正在处理$title，安装时按系统提示确认"
+                if (unsupported(ctx, tool) != null) { done += "$title 已跳过"; continue }
+                check(ctx, tool, catalog)
+                if (stopBatch) break
+                val info = st(tool.id).remote
+                if (info == null) { done += "$title 检查失败"; continue }
+                if (!info.isNewer(installedCode(ctx, tool.pkg), installedName(ctx, tool.pkg))) {
+                    done += "$title 已最新"
+                    continue
+                }
+                if (unsupported(ctx,tool,info.versionName) != null) { done += "$title 不兼容"; continue }
+                if ((ctx as? android.app.Activity)?.hasWindowFocus() == false ||
+                    com.example.carlauncher.scene.SceneSensors.movingNow() ||
+                    com.example.carlauncher.nav.NavStateRepo.state.value.active) {
+                    done += "已暂停，请停车后继续"
+                    break
+                }
+                if (!InstallAccess.ready(ctx)) { done += "需安装权限"; break }
+                downloadAndInstall(ctx, tool)
+                val updated = installedName(ctx, tool.pkg) == info.versionName &&
+                    !info.isNewer(installedCode(ctx, tool.pkg), installedName(ctx, tool.pkg))
+                done += "$title " + if (updated) "已更新" else "未完成"
+                if (!updated && st(tool.id).text.contains("取消")) break
+            }
+        } finally {
+            batch = (if (stopBatch) "已停止  " else "") + done.joinToString(" · ").ifBlank {
+                if (stopBatch) "可稍后继续" else "没有可更新的已安装工具"
+            }
+            batching = false
+        }
+    }
 
     private fun st(id: String): UiState = state[id] ?: UiState()
     private fun set(id: String, s: UiState) { state[id] = s }
@@ -215,7 +285,7 @@ object ToolInstaller {
                 }, github = {
                     val text = catalog?.value?.getOrThrow() ?: CommunityReleases.fetch()
                     val apk = CommunityReleases.select(text, tool.id, toolAbis(ctx))
-                    Info(versionName = apk.versionName, url = apk.url, sha256 = apk.sha256, note = apk.abi)
+                    Info(versionName = apk.versionName, url = apk.url, sha256 = apk.sha256, note = apk.abi, abi = apk.abi)
                 }, fallback = { github = true; reasonForFallback = it }).copy(checkedBase = base, epoch = epoch)
             }
         }
@@ -261,11 +331,15 @@ object ToolInstaller {
         ))
     }
 
-    /** 下载 + 安装。装完直接把工具打开，不用用户再回桌面找图标 */
+    /** 下载后核对系统回执和实际安装版本。工具保持在后台，避免打断批量安装。 */
     suspend fun downloadAndInstall(ctx: Context, tool: Tool) {
         val cur = st(tool.id)
         if (cur.busy) return
         val info = cur.remote ?: return
+        unsupported(ctx, tool, info.versionName)?.let {
+            set(tool.id, cur.copy(text = it, incompatible = true))
+            return
+        }
         if (!InstallAccess.ready(ctx)) return
         if (!info.current(AppEndpoints.toolsBase(ctx), AppEndpoints.authEpoch)) {
             set(tool.id, UiState(text = "工具源已切换，请重新检查", checked = true))
@@ -288,23 +362,25 @@ object ToolInstaller {
 
         val apk = File(ctx.cacheDir, tool.apkName)
         var unavailable: String? = null
-        val ok = withContext(Dispatchers.IO) {
+        var failure: Throwable? = null
+        val downloaded = withContext(Dispatchers.IO) {
             runCatching {
                 download(ctx, tool, info, apk) { p, msg ->
                     set(tool.id, st(tool.id).copy(progress = p, text = msg))
                 }
+                true
             }.getOrElse {
+                failure = it
                 Log.w(TAG, "下载失败 ${it.javaClass.simpleName}")
                 if (info.source.isNotBlank()) unavailable = when (it) {
                     is NoCloudPackage -> it.reason
-                    is java.io.IOException -> "云端下载中断"
+                    is java.io.IOException -> null
                     else -> null
                 }
                 false
             }
         }
-        if (!ok) {
-            apk.delete()
+        if (!downloaded) {
             if (!info.current(AppEndpoints.toolsBase(ctx), AppEndpoints.authEpoch)) {
                 state.remove(tool.id)
                 return
@@ -316,7 +392,12 @@ object ToolInstaller {
                     set(tool.id, st(tool.id).copy(text = "$reason，" + st(tool.id).text))
                 return
             }
-            set(tool.id, st(tool.id).copy(busy = false, progress = -1, text = "下载失败，稍后再试"))
+            val message = when (val e = failure) {
+                is PackageTransfer.Stopped -> "已取消，点安装或更新可继续"
+                is PackageTransfer.Invalid -> e.hint
+                else -> "下载中断，重试可续传。也可扫码下载"
+            }
+            set(tool.id, cur.copy(busy = false, progress = -1, text = message))
             return
         }
 
@@ -357,26 +438,26 @@ object ToolInstaller {
             state.remove(tool.id)
             return
         }
-        set(tool.id, st(tool.id).copy(progress = 100, text = "正在安装…"))
-        val installed = withContext(Dispatchers.IO) { install(ctx, tool, apk) }
-        if (!installed) {
-            set(tool.id, st(tool.id).copy(
-                busy = false,
-                text = "自动安装失败，包在 ${apk.absolutePath}",
-            ))
-            return
+        set(tool.id, st(tool.id).copy(progress = 100, text = "等待系统确认安装…"))
+        val result = install(ctx, tool, apk)
+        fun confirmed(): Boolean {
+            val code = installedCode(ctx, tool.pkg)
+            return code > cur.localCode && (info.versionCode == 0 || code == info.versionCode.toLong()) &&
+                installedName(ctx, tool.pkg) == info.versionName && !otherSigner(ctx,tool)
         }
-        // 装的是别人的包，本进程不会死，等系统落盘后再刷新一次本地版本
-        kotlinx.coroutines.delay(2500L)
-        val local = installedCode(ctx, tool.pkg)
-        set(tool.id, st(tool.id).copy(
-            busy = false,
-            progress = -1,
-            localCode = local,
-            localName = installedName(ctx, tool.pkg),
-            text = if (local > cur.localCode && installedName(ctx, tool.pkg) == info.versionName)
-                "已安装 ${info.versionName}" else "请在系统安装器确认安装，取消后可重试",
-        ))
+        // ROMs vary in when PackageManager publishes the new package relative to the result.
+        if (result == android.app.Activity.RESULT_OK) {
+            kotlinx.coroutines.withTimeoutOrNull(4500L) { while (!confirmed()) kotlinx.coroutines.delay(200L) }
+        }
+        val ok = confirmed()
+        if (ok) apk.delete()
+        set(tool.id, cur.copy(busy = false, progress = -1, localCode = installedCode(ctx, tool.pkg),
+            localName = installedName(ctx, tool.pkg), text = when {
+                ok -> "已安装 " + info.versionName
+                result == android.app.Activity.RESULT_CANCELED -> "已取消或系统未确认，重试可复用安装包"
+                result == android.app.Activity.RESULT_OK -> "系统已返回，未确认新版本，请重新检查"
+                else -> "安装未完成，请检查安装权限和剩余空间后重试"
+            }))
     }
 
     fun openTool(ctx: Context, tool: Tool): Boolean = runCatching {
@@ -427,6 +508,8 @@ object ToolInstaller {
             size = artifact.optLong("size"),
             sha256 = artifact.optString("sha256"),
             note = manifest.optString("note"),
+            abi = if (tool.id == "voice") supported.firstOrNull { manifest.optJSONObject("variants")?.optJSONObject(it) === artifact }
+                ?: "universal" else "",
             source = base,
         )
     }
@@ -476,83 +559,31 @@ object ToolInstaller {
         }
     }
 
-    private fun download(ctx: Context, tool: Tool, info: Info, out: File, onProgress: (Int, String) -> Unit): Boolean {
-        val maxBytes = maxToolBytes(tool)
-        if (info.size > maxBytes) {
-            onProgress(-1, "安装包超过大小限制")
-            return false
-        }
-        out.parentFile?.mkdirs()
-        val conn = if (info.source.isBlank()) CommunityReleases.open(info.url)
-        else (URL(info.url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15_000
-            readTimeout = 30_000
-            instanceFollowRedirects = false
-            AppEndpoints.toolToken(ctx, url.toString()).takeIf { it.isNotBlank() }?.let {
-                setRequestProperty("X-CarCloud-Token", it)
-            }
-        }
-        if (info.source.isNotBlank()) ServerTls.configure(ctx, conn)
-        return try {
-            val code = conn.responseCode
-            if (info.source.isNotBlank()) when (code) {
-                401 -> throw NoCloudPackage("云端下载需登录")
-                403 -> throw NoCloudPackage("云端无下载权限")
-                404, 410 -> throw NoCloudPackage("云端安装包已下架")
-                in 500..599 -> throw NoCloudPackage("云端下载暂不可用")
-            }
-            if (code !in 200..299) return false
-            val declared = info.size
-            val contentLen = conn.contentLengthLong
-            if (contentLen > maxBytes) {
-                onProgress(-1, "安装包超过大小限制")
-                return false
-            }
-            if (declared > 0L && contentLen > 0L && contentLen != declared) {
-                onProgress(-1, "服务器文件大小与清单不一致")
-                return false
-            }
-            val limit = when {
-                declared > 0L -> declared
-                contentLen > 0L -> contentLen
-                else -> maxBytes
-            }
-            val total = when {
-                declared > 0L -> declared
-                contentLen > 0L -> contentLen
-                else -> -1L
-            }
-            var read = 0L
-            var lastTick = 0L
-            conn.inputStream.use { input ->
-                FileOutputStream(out).use { fos ->
-                    val buf = ByteArray(64 * 1024)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        read += n
-                        if (read > limit || read > maxBytes) {
-                            onProgress(-1, "安装包超过大小限制")
-                            return false
-                        }
-                        fos.write(buf, 0, n)
-                        val now = System.currentTimeMillis()
-                        if (now - lastTick > 120L) {
-                            lastTick = now
-                            val p = if (total > 0) (read * 100 / total).toInt() else -1
-                            val totalText = if (total > 0) "${total / 1024}KB" else "未知大小"
-                            onProgress(p, "下载中 ${read / 1024}KB / $totalText")
-                        }
-                    }
+    private suspend fun download(ctx: Context, tool: Tool, info: Info, out: File, onProgress: (Int, String) -> Unit) {
+        val job = kotlin.coroutines.coroutineContext
+        PackageTransfer.receive(tool.id, out, info.sha256, info.size, maxToolBytes(tool),
+            { !job.isActive || !info.current(AppEndpoints.toolsBase(ctx), AppEndpoints.authEpoch) }, onProgress) { offset ->
+            val conn = if (info.source.isBlank()) CommunityReleases.open(info.url, offset)
+            else (URL(info.url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15_000
+                readTimeout = 30_000
+                instanceFollowRedirects = false
+                setRequestProperty("Accept-Encoding", "identity")
+                if (offset > 0) setRequestProperty("Range", "bytes=$offset-")
+                AppEndpoints.toolToken(ctx, url.toString()).takeIf { it.isNotBlank() }?.let {
+                    setRequestProperty("X-CarCloud-Token", it)
                 }
             }
-            if ((declared > 0L && read != declared) || (contentLen > 0L && read != contentLen)) {
-                onProgress(-1, "下载不完整，请重试")
-                return false
-            }
-            out.length() > 0
-        } finally {
-            conn.disconnect()
+            if (info.source.isNotBlank()) ServerTls.configure(ctx, conn)
+            if (info.source.isNotBlank()) try {
+                when (conn.responseCode) {
+                    401 -> throw NoCloudPackage("云端下载需登录")
+                    403 -> throw NoCloudPackage("云端无下载权限")
+                    404, 410 -> throw NoCloudPackage("云端安装包已下架")
+                    in 500..599 -> throw NoCloudPackage("云端下载暂不可用")
+                }
+            } catch (e: Exception) { conn.disconnect(); throw e }
+            conn
         }
     }
 
@@ -569,34 +600,34 @@ object ToolInstaller {
         return md.digest().joinToString("") { "%02x".format(it) }
     }
 
-    /**
-     * 装的是另一个应用，不会杀掉本进程，所以 root 这条路上装完直接 am start 打开工具。
-     * 没 root 就交给系统安装器。
-     */
-    private fun install(ctx: Context, tool: Tool, apk: File): Boolean {
-        if (tool != migration && RootShell.isRooted(ctx)) {
-            val tmp = "/data/local/tmp/shanoye-${tool.id}.apk"
-            RootShell.exec("cp ${apk.absolutePath} $tmp && chmod 644 $tmp", 30)
-            val out = RootShell.exec(
-                "nohup sh -c 'pm install -r $tmp; sleep 1; am start -n ${tool.act}' >/dev/null 2>&1 &",
-                15,
-            )
-            Log.i(TAG, "root 安装已下发: $out")
-            return true
+    /** Only open the system installer while the initiating activity is visible. */
+    private suspend fun install(ctx: Context, tool: Tool, apk: File): Int {
+        val host = ctx as? androidx.activity.ComponentActivity ?: return 1
+        if (host.isFinishing || !host.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) ||
+            com.example.carlauncher.scene.SceneSensors.movingNow() ||
+            com.example.carlauncher.nav.NavStateRepo.state.value.active) return 1
+        if (tool != migration && RootShell.isKnownRooted()) {
+            return withContext(Dispatchers.IO) {
+                val tmp = "/data/local/tmp/shanoye-${tool.id}.apk"
+                val output = RootShell.exec("cp ${apk.absolutePath} $tmp && chmod 644 $tmp && pm install -r $tmp; rm -f $tmp", 140)
+                if (output?.lineSequence()?.any { it.trim() == "Success" } == true) android.app.Activity.RESULT_OK else 1
+            }
         }
-        return runCatching {
-            val uri: Uri = androidx.core.content.FileProvider.getUriForFile(
-                ctx, "${ctx.packageName}.fileprovider", apk
-            )
-            ctx.startActivity(
-                Intent(Intent.ACTION_VIEW)
-                    .setDataAndType(uri, "application/vnd.android.package-archive")
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            )
-            true
-        }.getOrElse {
-            Log.w(TAG, "系统安装器起不来: $it")
-            false
-        }
+        val result = kotlinx.coroutines.CompletableDeferred<Int>()
+        val launcher = host.activityResultRegistry.register("install-${tool.id}-${android.os.SystemClock.elapsedRealtime()}",
+            androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { result.complete(it.resultCode) }
+        return try {
+            val uri = androidx.core.content.FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", apk)
+            @Suppress("DEPRECATION")
+            val intent = Intent(Intent.ACTION_INSTALL_PACKAGE, uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).putExtra(Intent.EXTRA_RETURN_RESULT, true)
+            try { launcher.launch(intent) } catch (_: android.content.ActivityNotFoundException) {
+                launcher.launch(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+            }
+            kotlinx.coroutines.withTimeoutOrNull(240000L) { result.await() } ?: 1
+        } catch (_: android.content.ActivityNotFoundException) { 1 }
+          catch (_: SecurityException) { 1 }
+        finally { launcher.unregister() }
     }
 }

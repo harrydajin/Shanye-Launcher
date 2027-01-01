@@ -42,6 +42,7 @@ internal object SceneTips {
     fun init(context: Context) {
         clear()
         app = context.applicationContext
+        ManualHabits.init(app)
         enabled = prefs.getBoolean("enabled", true)
         learning = prefs.getBoolean("board_learning", false)
         samples = prefs.getStringSet("board_days", null).orEmpty().mapNotNull(BoardDay::decode).toSet()
@@ -53,11 +54,12 @@ internal object SceneTips {
 
     fun learn(value: Boolean) {
         clear()
+        ManualHabits.cancelLearning()
         learning = value
         prefs.edit().putBoolean("board_learning", value).apply()
     }
 
-    fun hasDismissals() = ignored.isNotEmpty()
+    fun hasDismissals() = ignored.isNotEmpty() || ManualHabits.ignoredAny()
 
     fun allow(value: Boolean) {
         enabled = value
@@ -67,6 +69,7 @@ internal object SceneTips {
 
     fun clearLearning() {
         clear()
+        ManualHabits.clear()
         persist(emptySet())
         ignored = emptySet()
         val edit = prefs.edit().remove("board_ignored")
@@ -102,7 +105,7 @@ internal object SceneTips {
     }
 
     // Resolve one exact local package, never an app supplied in a prompt or by the cloud.
-    private fun label(pkg: String): String? = runCatching {
+    fun label(pkg: String, required:AppFolder? = null): String? = runCatching {
         if (!BoardRoutine.valid(pkg) || pkg == app.packageName ||
             pkg in app.getSharedPreferences("app_drawer_ui", 0).getStringSet("hidden", null).orEmpty()) return null
         val pm = app.packageManager
@@ -111,7 +114,7 @@ internal object SceneTips {
         if (!info.enabled || AppRepository.launchIntent(app, pkg)?.component?.packageName != pkg) return null
         val name = pm.getApplicationLabel(info).toString().replace(Regex("[\\p{C}\\s]+"), " ").trim().take(20)
         val folder = AppFolder.detect(AppInfo(name, pkg, null, info.category))
-        name.takeIf { it.isNotBlank() && folder in setOf(AppFolder.MAP, AppFolder.AUDIO, AppFolder.CAR) }
+        name.takeIf { it.isNotBlank() && (required == null || folder == required) && folder in setOf(AppFolder.MAP, AppFolder.AUDIO, AppFolder.CAR) }
     }.getOrNull()
 
     fun action(r: BoardRoutine): String? = when (r.target) {
@@ -122,6 +125,14 @@ internal object SceneTips {
 
     private fun available(r: BoardRoutine) = r.key !in ignored && saved.none { it.time == r.time } &&
         !SceneAssistant.conflicts(r)
+
+    fun progress(): RoutineOffer? {
+        if (!learning || SceneAssistant.isPaused()) return null
+        return RoutineModel.progress(samples, LocalDate.now()).firstNotNullOfOrNull { match ->
+            if (match.days >= 3 && match.days * 4 >= match.total * 3 || !available(match.routine)) null
+            else action(match.routine)?.let { RoutineOffer(match, it) }
+        }
+    }
 
     fun patterns(): List<RoutineOffer> {
         if (!learning || SceneAssistant.isPaused()) return emptyList()
@@ -152,6 +163,7 @@ internal object SceneTips {
     private fun manual(target: String) {
         scope.launch {
             SceneAssistant.interacted()
+            if (!target.startsWith("@")) ManualHabits.opened(target,true)
             if (!learning || SceneAssistant.isPaused()) return@launch
             val day = window.take(SystemClock.elapsedRealtime()) ?: return@launch
             if (day !in samples || !SceneAssistant.mayLearn() || !BoardRoutine.valid(target)) return@launch

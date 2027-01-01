@@ -109,6 +109,26 @@ object MediaRepo {
 
     @Volatile private var ctrl: MediaController? = null
     fun sessionPackage(): String? = ctrl?.packageName
+
+    /** A delayed retry belongs only to this exact session, track and gesture. */
+    fun retryForSession(pkg: String, play: Boolean): (() -> Unit)? {
+        val session = ctrl?.takeIf { it.packageName == pkg } ?: return null
+        val action = actions.current()
+        val stateAtSend = runCatching { session.playbackState }.getOrNull() ?: return null
+        if (stateAtSend.state != (if (play) PlaybackState.STATE_PAUSED else PlaybackState.STATE_PLAYING)) return null
+        return retry@{
+            if (ctrl !== session || actions.current() != action ||
+                com.example.carlauncher.music.UsbPlayer.state.value.active) return@retry
+            runCatching {
+                val now = session.playbackState ?: return@runCatching
+                if (now.state == stateAtSend.state && now.lastPositionUpdateTime == stateAtSend.lastPositionUpdateTime &&
+                    now.activeQueueItemId == stateAtSend.activeQueueItemId) {
+                    if (play) session.transportControls.play() else session.transportControls.pause()
+                }
+            }
+            Unit
+        }
+    }
     internal fun sessionIdentity() = ctrl?.sessionToken
 
     /** 封面缓存：同一张图反复 refresh 时不要重复下载/解码 */

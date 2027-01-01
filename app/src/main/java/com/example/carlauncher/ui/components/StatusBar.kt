@@ -348,6 +348,17 @@ fun StatusBar(
                     Modifier
                 }
             )
+            .then(if (transparent) {
+                val protection = remember(leftInk,rightInk) {
+                    fun edge(ink: Color) = if (ink.red > .5f) Color.Black.copy(alpha=.27f) else Color.White.copy(alpha=.28f)
+                    androidx.compose.ui.graphics.Brush.horizontalGradient(
+                        0f to edge(leftInk), .17f to edge(leftInk).copy(alpha=.15f),
+                        .35f to Color.Transparent, .65f to Color.Transparent,
+                        .83f to edge(rightInk).copy(alpha=.15f), 1f to edge(rightInk)
+                    )
+                }
+                Modifier.clip(RoundedCornerShape(ch.topCorner)).background(protection)
+            } else Modifier)
             .padding(horizontal = ch.topPaddingH),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
@@ -498,11 +509,11 @@ fun StatusBar(
                     LoadReadout("CPU", cpuPct, fgTertiary)
                 }
                 if (showMem) {
-                    if (showCpu) Spacer(Modifier.width(14.dp))
+                    if (showCpu) { Spacer(Modifier.width(14.dp)) }
                     LoadReadout("RAM", memPct, fgTertiary)
                 }
                 if (showGpu) {
-                    if (showCpu || showMem) Spacer(Modifier.width(14.dp))
+                    if (showCpu || showMem) { Spacer(Modifier.width(14.dp)) }
                     LoadReadout("GPU", gpuPct, fgTertiary)
                 }
             }

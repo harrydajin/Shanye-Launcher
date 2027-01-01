@@ -228,6 +228,8 @@ fun NavPickCard() {
             }
             nav.items.isEmpty() -> {
                 Line(when (nav.failure) {
+                    GeoLookup.Failure.AUTH -> "地理服务未授权，请检查云端登录，或用地图搜索"
+                    GeoLookup.Failure.CONFIG -> "云端高德 Key 未配置或不可用，请用地图搜索"
                     GeoLookup.Failure.NETWORK -> "网络未连接，请重试或用地图搜索"
                     GeoLookup.Failure.SERVICE -> "地点服务暂不可用，请重试或用地图搜索"
                     null -> "没有可用结果，可说“搜索”加新地名"

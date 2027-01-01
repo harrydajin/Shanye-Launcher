@@ -11,12 +11,12 @@
 
 ## 选一种方式开始
 
-**Windows**　打开「Shanoye-Cloud-1.4-Windows-x64.exe」。已安装 Python 和 Tk 的电脑也可以用 `python Shanoye-Cloud-1.4-Full.pyz --gui`。填写云端域名，例如 `cloud.example.com`。SSH 使用默认配置时其他项目可以留空。点击「检查服务器并继续」，此时只发送环境检查程序和域名。
+**Windows**　打开「Shanoye-Cloud-1.5-Windows-x64.exe」。已安装 Python 和 Tk 的电脑也可以用 `python Shanoye-Cloud-1.5-Full.pyz --gui`。填写云端域名，例如 `cloud.example.com`。SSH 使用默认配置时其他项目可以留空。点击「检查服务器并继续」，此时只发送环境检查程序和域名。
 
 **Linux**　将一个构建包上传到服务器，在 SSH 交互终端中运行。密钥输入时不回显。
 
 ```sh
-python3 Shanoye-Cloud-1.4-Full.pyz --local
+python3 Shanoye-Cloud-1.5-Full.pyz --local
 ```
 
 如果手头只有源码，可在 `extras/server` 下运行 `python3 cloud_builder.py --local`，效果与轻量版相同。安装包、听写模型及壁纸都可以后续自行发布。

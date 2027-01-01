@@ -699,7 +699,8 @@ object VoiceIntent {
     class MediaCheck(
         val serial: Long, val pkg: String, val play: Boolean,
         private val systemKey: Boolean, private val sent: Boolean,
-        private val before: Boolean?, private val started: Long
+        private val before: Boolean?, private val started: Long,
+        private var retry: (() -> Unit)?
     ) {
         val waitMs = 1450L
         private val confirmation = MediaConfirmation(play)
@@ -711,7 +712,14 @@ object VoiceIntent {
             if (systemKey && (usb || (current != null && current != pkg))) return null
             val reported = MediaRepo.actualPlaying(pkg, started)
             val active = if (systemKey) musicActive(ctx) else null
-            return confirmation.observe(android.os.SystemClock.elapsedRealtime(), reported, before, active)
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (usb || current != pkg || reported == play) retry = null
+            if (reported == !play && now - started in 650L..1050L) {
+                val send = retry
+                retry = null
+                send?.invoke()
+            }
+            return confirmation.observe(now, reported, before, active)
         }
     }
 
@@ -735,7 +743,8 @@ object VoiceIntent {
             if (play) MediaRepo.play(ctx) else MediaRepo.pause(ctx)
         }.getOrDefault(false)
         android.util.Log.i("VoiceIntent", "媒体请求 play=$play usb=$usb systemKey=$systemKey sent=$sent")
-        return MediaCheck(serial, pkg, play, systemKey, sent, before, started)
+        return MediaCheck(serial, pkg, play, systemKey, sent, before, started,
+            if (sent && !usb && controller != null) MediaRepo.retryForSession(pkg,play) else null)
     }
 
     /** 「音量调到50%」「声音百分之五十」等百分比说法；识别不到返回 null。 */

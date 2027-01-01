@@ -11,6 +11,8 @@ internal class SceneFonts(private val pack: SceneArchive) {
     private var remaining = 2 * 1024 * 1024
 
     fun face(path: String): Typeface? {
+        // Below API 29 text is still drawn using the renderer's system font.
+        if (android.os.Build.VERSION.SDK_INT < 29) return null
         if (path in cache) return cache[path]
         if (cache.size >= 6 || !path.startsWith("fonts/") ||
             !(path.endsWith(".ttf") || path.endsWith(".otf"))) return null

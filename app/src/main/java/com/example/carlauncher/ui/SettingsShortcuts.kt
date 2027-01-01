@@ -62,6 +62,7 @@ internal fun SettingsShortcuts(query: String, open: (Int, Int, String) -> Unit) 
     Spacer(Modifier.height(14.dp))
     val sceneOffer = if (query.isBlank() && !com.example.carlauncher.scene.SceneAssistant.isPaused())
         com.example.carlauncher.scene.SceneTips.current else null
+    if (sceneOffer == null && query.isBlank() && com.example.carlauncher.scene.SceneTips.enabled) PatternCards(true)
     sceneOffer?.let {
         SceneOffer(it)
         Spacer(Modifier.height(12.dp))

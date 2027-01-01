@@ -144,7 +144,7 @@ internal fun SceneOffer(offer: RoutineOffer) {
 private fun LearningCard() {
     val t = LocalTokens.current
     val learning = SceneTips.learning
-    val days = SceneTips.samples.map { it.date }.distinct().size
+    val days = (SceneTips.samples.map { it.date } + ManualHabits.samples.map { it.day }).distinct().size
     var confirm by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(t.surface)
         .padding(horizontal = 18.dp, vertical = 14.dp)) {
@@ -159,8 +159,8 @@ private fun LearningCard() {
                     else -> "上车习惯 · 已学习 $days 天"
                 }, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = t.textPrimary)
                 Spacer(Modifier.height(4.dp))
-                Text(if (learning) "同一时段经常重复的操作，至少 3 天后才会建议。采纳后才执行。"
-                    else "比如工作日早上常开高德，小野会问你下次要不要自动打开。",
+                Text(if (learning) "在本机保留近 28 天的操作。至少 3 天重复、占比达 75% 才建议，采纳后才执行。"
+                    else "学习常用应用、音乐后开地图、夜间调暗和导航时调音量。仅在本机记录。",
                     color = t.textSecondary, fontSize = 14.sp)
             }
             Spacer(Modifier.width(8.dp))
@@ -171,6 +171,15 @@ private fun LearningCard() {
                 colors = SwitchDefaults.colors(checkedTrackColor = t.accent, checkedThumbColor = t.onAccent))
         }
         Spacer(Modifier.height(10.dp))
+        val progress = remember(learning, SceneTips.samples, SceneTips.saved, SceneAssistant.isPaused(), SceneTips.hasDismissals()) {
+            SceneTips.progress()
+        }
+        if (progress != null) {
+            Text("${progress.routine.time.label} · ${progress.action}   ${progress.match.days} / ${progress.match.total} 天",
+                fontSize = 15.sp, color = t.accent, fontWeight = FontWeight.Medium)
+            Text("同一时段至少 3 天做过这件事，且占上车天数的 75% 才会建议。", color=t.textSecondary, fontSize=13.sp)
+            Spacer(Modifier.height(6.dp))
+        }
         Text("上车后 3 分钟内，只看你先开哪个地图、电台、音乐或车辆应用，或有没有换壁纸。日期、时段和操作仅在本机保留 28 天。",
             color = t.textSecondary, fontSize = 13.sp)
         if (days > 0 || SceneTips.hasDismissals()) {
@@ -242,6 +251,7 @@ internal fun SceneDaily(scroll: ScrollState, edit: (SceneEvent) -> Unit) {
             Text("发现的习惯", color = t.textSecondary, fontSize = 14.sp)
             matches.filter { it != offer }.forEach { key(it.routine.key) { SceneOffer(it) } }
         }
+        PatternCards()
         LearningCard()
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(t.surface)
             .clickable { habits = !habits; shortcuts = false }

@@ -2,16 +2,18 @@
 
 适用于 **Android 8.0 及以上的车机**。装一个桌面就能整理应用、调整布局和设置快捷入口。基础功能无需 Root、账号或服务器。
 
-**[下载桌面 APK · 6.3 MiB](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.53/Shanye-Launcher-0.7.53.apk)**　·　**[下载五应用合集 ZIP · 243 MiB](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.53/Shanye-Launcher-0.7.53-Android.zip)**　·　[版本说明](https://github.com/harrydajin/Shanye-Launcher/releases/tag/v0.7.53)
+**[下载桌面 APK · 6.4 MiB](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.54/Shanye-Launcher-0.7.54.apk)**　·　**[下载五应用合集 ZIP · 241 MiB](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.54/Shanye-Launcher-0.7.54-Android.zip)**　·　[版本说明](https://github.com/harrydajin/Shanye-Launcher/releases/tag/v0.7.54)
 
 ![山野桌面车机实测，富士山夜景、灵动岛和底部快捷栏](docs/images/home-night.png)
 
 *台架实测截图，1280 × 720，内置富士山夜景。*
 
+不确定车机能用哪些功能？先查看[安卓版本、硬件和权限对照表](docs/车机兼容性.md)。
+
 ## 怎么安装
 
 1. **先下载桌面。** 只想试用就选上面的 APK。车机不方便联网，建议在电脑上下载合集，解压后将需要的 APK 复制到 U 盘。GitHub 的 Source code 压缩包不能直接安装。
-2. **停车后安装。** 在车机文件管理器里打开 `Shanye-Launcher-0.7.53.apk`。系统拦截时，按提示允许该文件管理器安装应用。安装后可收回这项权限。
+2. **停车后安装。** 在车机文件管理器里打开 `Shanye-Launcher-0.7.54.apk`。系统拦截时，按提示允许该文件管理器安装应用。安装后可收回这项权限。
 3. **先试用，再设为默认。** 打开山野桌面，确认常用应用能启动、也能切回原厂桌面。再到车机系统设置的「默认应用 → 主屏幕」选择山野桌面。部分车机不允许更换默认桌面。
 4. **按需加装工具。** 在山野桌面的「设置 → 工具」点「安装」，或直接打开合集内对应的 APK。首次使用时按提示授权。
 
@@ -19,10 +21,10 @@
 
 | 想用的功能 | 单独下载 | 首次使用 |
 | --- | --- | --- |
-| 导航提示、歌词和音乐控制 | [山野灵动岛](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.53/Shanye-Island-1.2.61.apk) | 允许显示在其他应用上层。读取曲目时给桌面开启通知使用权 |
-| 离线语音控制 | [山野语音 · 通用包](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.53/Shanye-Voice-1.0.75-universal.apk) | 预留约 600 MB 空间，允许麦克风。待命后说「你好小野」 |
-| 动态背景、视频和幻灯片 | [山野壁纸](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.53/Shanye-Wallpaper-0.2.85.apk) | 需 Android 10 及以上、系统支持动态壁纸及 OpenGL ES 3.0 |
-| 查看车辆支持的油量、水温等 | [山野车况桥](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.53/Shanye-OBDBridge-1.0.8.apk) | 准备兼容的 OBD 适配器。没有设备也可看预览 |
+| 导航提示、歌词和音乐控制 | [山野灵动岛](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.54/Shanye-Island-1.2.62.apk) | 允许显示在其他应用上层。读取曲目时给桌面开启通知使用权 |
+| 离线语音控制 | [山野语音 · 通用包](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.54/Shanye-Voice-1.0.76-universal.apk) | 预留约 600 MB 空间，允许麦克风。待命后说「你好小野」 |
+| 动态背景、视频和幻灯片 | [山野壁纸](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.54/Shanye-Wallpaper-0.2.86.apk) | 需系统动态壁纸和 OpenGL ES 3.0。Android 8 和 9 选择本机能解码的视频 |
+| 查看车辆支持的油量、水温等 | [山野车况桥](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.54/Shanye-OBDBridge-1.0.9.apk) | 准备兼容的 OBD 适配器。没有设备也可看预览 |
 
 语音只安装一个包。合集已经包含通用版，想减小下载量可选[对应系统架构的语音包](docs/使用指南.md#选择语音包)。
 
@@ -30,7 +32,7 @@
 
 同一签名可直接覆盖，建议先更新桌面，再更新工具。在「设置 → 关于桌面 → 更新」可检查桌面版本、开启新版本提醒。遇到签名冲突请先[备份与排查](docs/使用指南.md#升级与备份)，保留可用的原厂桌面。
 
-[最新版本](https://github.com/harrydajin/Shanye-Launcher/releases/latest) · [本版 SHA-256 校验文件](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.53/SHA256SUMS.txt) · [安装常见问题](docs/使用指南.md#常见问题)
+[最新版本](https://github.com/harrydajin/Shanye-Launcher/releases/latest) · [本版 SHA-256 校验文件](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.54/SHA256SUMS.txt) · [安装常见问题](docs/使用指南.md#常见问题)
 
 ## 使用与帮助
 

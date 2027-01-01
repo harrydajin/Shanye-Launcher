@@ -2893,7 +2893,7 @@ internal fun HomeCardPreview(
         val p2 = com.example.carlauncher.ui.home.FreeLayouts.cardOf("weather")
             ?.let { cardPainter(style, it) }
         val ctx = CardCtx(compact, LocalTheme.current.weatherStyle, {}, {})
-        BoxWithConstraints(modifier) {
+        Box(modifier) {
             if (horizontal) {
                 Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.weight(1.2f).fillMaxHeight()) {

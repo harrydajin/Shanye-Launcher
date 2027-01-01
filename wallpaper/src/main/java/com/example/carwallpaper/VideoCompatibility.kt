@@ -45,6 +45,15 @@ internal object VideoCompatibility {
             val decoders = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter {
                 !it.isEncoder && mime in it.supportedTypes
             }
+            // API 26–28 has size capabilities but no reliable hardware/software classification.
+            // Let the system play supported formats, without trying a costly software transcode.
+            if (android.os.Build.VERSION.SDK_INT < 29) {
+                require(decoders.any { runCatching {
+                    it.getCapabilitiesForType(mime).videoCapabilities?.isSizeSupported(w,h) == true
+                }.getOrDefault(false) }) { "本机不能直接播放此视频，请先转为 720p H.264。自动转码需 Android 10" }
+                result.delete()
+                return
+            }
             if (max(w,h) <= 1920 || decoders.any { it.isHardwareAccelerated && runCatching {
                     it.getCapabilitiesForType(mime).videoCapabilities?.isSizeSupported(w,h) == true
                 }.getOrDefault(false) }) {
@@ -53,7 +62,7 @@ internal object VideoCompatibility {
             }
             val software = decoders.firstOrNull { it.isSoftwareOnly }
                 ?: error("本机不支持此视频尺寸，请使用 1080p 或更低分辨率")
-            val duration = format.getLong(Format.KEY_DURATION,0L)
+            val duration = runCatching { format.getLong(Format.KEY_DURATION) }.getOrDefault(0L)
             require(w in 1..4096 && h in 1..4096 && w.toLong()*h <= 4096L*2304 && duration in 1L..300000000L) {
                 "请先将超大视频转为 1080p 或更小的 H.264 视频"
             }
@@ -62,7 +71,7 @@ internal object VideoCompatibility {
             val ratio = minOf(1280f / max(w,h),720f / minOf(w,h))
             val outW = ((w*ratio).toInt()/16*16).coerceAtLeast(16)
             val outH = ((h*ratio).toInt()/16*16).coerceAtLeast(16)
-            val fps = format.getInteger(Format.KEY_FRAME_RATE,30).coerceIn(10,30)
+            val fps = runCatching { format.getInteger(Format.KEY_FRAME_RATE) }.getOrDefault(30).coerceIn(10,30)
             val target = Format.createVideoFormat("video/avc",outW,outH).apply {
                 setInteger(Format.KEY_COLOR_FORMAT,MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
                 setInteger(Format.KEY_BIT_RATE,3_000_000)
@@ -87,7 +96,7 @@ internal object VideoCompatibility {
         var outputCodec: MediaCodec? = null
         val bridge = FrameBridge()
         try {
-            val orientation = format.getInteger(Format.KEY_ROTATION,0)
+            val orientation = runCatching { format.getInteger(Format.KEY_ROTATION) }.getOrDefault(0)
             if (orientation in listOf(90,180,270)) mux.setOrientationHint(orientation)
             format.setInteger(Format.KEY_ROTATION,0)
             val audioTrack = if (audio != null) mux.addTrack(src.getTrackFormat(audio)) else -1

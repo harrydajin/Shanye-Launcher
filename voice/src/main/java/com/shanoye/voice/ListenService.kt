@@ -209,7 +209,7 @@ class ListenService : Service() {
             com.shanoye.voice.net.RelayIat.start(
                 this,
                 onPartial = partialResult@{ partial ->
-                if (!turns.current(id)) return@partialResult
+                    if (!turns.current(id)) return@partialResult
                     // 边说边把中间结果推给浮层，用户能看到自己说的话
                     VoiceBridge.sendPartial(this, partial, currentAsrService)
                     // 插件卡上也同步"正在听：xxx"（内部按 700ms 节流）

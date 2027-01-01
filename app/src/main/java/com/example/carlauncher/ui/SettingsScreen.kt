@@ -5,6 +5,7 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import com.example.carlauncher.ui.components.SceneClockPreference
 import android.app.Activity
 import android.content.Context
+import com.example.carlauncher.data.PortableSettings
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -14,6 +15,7 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.example.carlauncher.net.AppEndpoints
+import com.example.carlauncher.net.PackageTransfer
 import com.example.carlauncher.net.ServiceMode
 import com.example.carlauncher.net.ToolInstaller
 import com.example.carlauncher.net.Updater
@@ -1285,6 +1287,8 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
         var lyricOff by remember { mutableIntStateOf(Prefs.lyricOffsetMs(ctx)) }
         val secLyric: @Composable () -> Unit = {
             Section(null) {
+                LyricConsent()
+                Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(0 to "小", 1 to "标准", 2 to "大").forEach { (lv, label) ->
                         ModeChip(label, lyricLv == lv, Modifier.weight(1f)) {
@@ -1589,6 +1593,7 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                         onValue = {
                             bright = it
                             SoundLight.setBrightness(window, it)
+                            com.example.carlauncher.scene.ManualHabits.light(window)
                         }
                     )
                     Spacer(Modifier.height(12.dp))
@@ -1596,6 +1601,7 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                         ActionChip("跟随系统亮度") {
                             bright = 0.6f
                             SoundLight.resetBrightness(window)
+                            com.example.carlauncher.scene.ManualHabits.light(window, true)
                         }
                     }
                 }
@@ -1661,6 +1667,7 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                         onValue = {
                             volume = it
                             SoundLight.setVolume(ctx, it)
+                            com.example.carlauncher.scene.ManualHabits.volume(false)
                         }
                     )
                     Spacer(Modifier.height(12.dp))
@@ -1733,7 +1740,8 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
         val secTools: @Composable () -> Unit = {
             Column(Modifier.fillMaxWidth()) {
                 val github = AppEndpoints.toolsBase(ctx).isBlank()
-                val busy = ToolInstaller.state.values.any { it.busy }
+                val busy = ToolInstaller.batching || ToolInstaller.state.values.any { it.busy }
+                ViewedUpdates(false)
                 // Refresh local packages when returning from Android's installer. This never checks the network.
                 val owner = androidx.compose.ui.platform.LocalLifecycleOwner.current
                 var revision by remember { mutableStateOf(0) }
@@ -1758,7 +1766,10 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                         ToolInstaller.installedCode(ctx, tool.pkg) to ToolInstaller.installedName(ctx, tool.pkg)
                     }
                     val installed = local > 0L
-                    val needUpdate = ts.remote?.isNewer(local, localName) == true
+                    val block = remember(revision, ts.remote, local) {
+                        ToolInstaller.unsupported(ctx,tool,ts.remote?.versionName.orEmpty())
+                    }
+                    val needUpdate = block == null && ts.remote?.isNewer(local, localName) == true
 
                     ToolRow(
                         packageName = tool.pkg,
@@ -1766,6 +1777,7 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                         fallbackIcon = icon,
                         title = title,
                         desc = when {
+                            block != null -> block
                             ts.busy -> ts.text
                             ts.checked -> ts.text
                             installed && !needUpdate -> "已装 $localName，$installedHint"
@@ -1775,11 +1787,11 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                             ts.busy -> if (ts.progress >= 0) "${ts.progress}%" else "…"
                             installed && needUpdate -> "更新"
                             installed -> "打开"
-                            ts.incompatible -> "不兼容"
+                            block != null || ts.incompatible -> "不兼容"
                             ts.checked && ts.remote == null -> "重试"
                             else -> "安装"
                         },
-                        actionOn = !ts.busy && (installed || !ts.incompatible),
+                        actionOn = !busy && (installed || (block == null && !ts.incompatible)),
                         progress = if (ts.busy) ts.progress else -1
                     ) {
                         scope.launch {
@@ -1801,6 +1813,7 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                             }
                         }
                     }
+                    ToolDetails(tool, title, if (installed) localName else "", ts)
                 }
 
                 Section("车机工具") {
@@ -1841,14 +1854,21 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                     ) {
                         if (!busy) scope.launch { ToolInstaller.checkAll(ctx) }
                     }
+                    SettingRow("更新全部工具", ToolInstaller.batch.ifBlank { "仅更新已安装且兼容的工具，按顺序确认安装。" },
+                        if (ToolInstaller.batching) "停止" else "全部更新", !busy || ToolInstaller.batching) {
+                        if (ToolInstaller.batching) ToolInstaller.cancelBatch()
+                        else if (!busy) scope.launch { ToolInstaller.updateAll(ctx) }
+                    }
                     Spacer(Modifier.height(12.dp))
+                    DownloadHelp()
+                    Spacer(Modifier.height(10.dp))
                     val voice = ToolInstaller.tool("voice")!!
                     toolRow(
                         tool = voice,
                         icon = com.example.carlauncher.R.drawable.tool_voice,
                         title = "语音助手",
-                        installedHint = "离线听懂导航、音乐等口令，唤醒词和音乐联动在语音助手里配置",
-                        missingHint = "离线语音识别与播报，装好后从应用页打开语音助手",
+                        installedHint = "点应用图标启动待命，点顶栏麦克风进入设置",
+                        missingHint = "自带离线模型，下载约 190–232 MB。首次使用请预留 600 MB",
                         missingToast = "没找到语音助手，先装一次",
                     )
 
@@ -2200,7 +2220,9 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                 val up = Updater.state.value
                 val github = !AppEndpoints.updateEnabled(ctx)
                 Section(null) {
+                    ViewedUpdates(true)
                     UpdateHintSetting()
+                    ChangeLogSetting(up.remote?.takeIf { up.hasUpdate && it.source == AppEndpoints.updateManifestUrl(ctx) })
                     if (!github) SettingRow(
                         title = "更新通道",
                         desc = if (updateChannel == AppEndpoints.CHANNEL_STABLE)
@@ -2226,6 +2248,7 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                         title = "检查更新",
                         desc = if (github && !up.checked && !up.busy) "点按后从 GitHub 检查社区稳定版，无需登录" else up.text,
                         state = when {
+                            up.busy && PackageTransfer.active("app") -> "取消下载"
                             up.busy && up.progress >= 0 -> "${up.progress}%"
                             up.busy -> "进行中"
                             up.hasUpdate -> "下载安装"
@@ -2234,20 +2257,24 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                         ok = !up.busy
                     ) {
                         scope.launch {
-                            if (Updater.state.value.hasUpdate) Updater.downloadAndInstall(ctx)
+                            if (PackageTransfer.active("app")) PackageTransfer.cancel("app")
+                            else if (Updater.state.value.hasUpdate) Updater.downloadAndInstall(ctx)
                             else Updater.check(ctx)
                         }
                     }
+                    DownloadHelp()
                 }
         }
 
         // ---- 配置备份 / 恢复默认 ----
         // 换车机、重装、刷机之后主题和底栏顺序全丢，是用户实打实踩过的坑
         val secConfig: @Composable () -> Unit = {
+                var picking by remember { mutableStateOf(false) }
+                var parts by remember { mutableStateOf(PortableSettings.Part.values().toSet()) }
                 Section(null) {
                     SettingRow(
                         title = "导出配置",
-                        desc = "主题、配色、透明度、Dock 顺序、字号等都写成一个文件，换机时拷过去",
+                        desc = "包括主题、分类和场景规则。卸载前请复制到 U 盘，不含登录信息、权限或学习记录",
                         state = "导出",
                         ok = true
                     ) {
@@ -2261,21 +2288,31 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                         }
                     }
                     Spacer(Modifier.height(10.dp))
+                    if (picking) for (part in PortableSettings.Part.values()) {
+                        SettingRow(title = part.label,
+                            desc = if (part == PortableSettings.Part.SCENES) "导入后暂停自动执行，请核对后手动恢复" else "未勾选的内容保持不变",
+                            state = if (part in parts) "✓ 已选" else "未选", ok = part in parts) {
+                            parts = if (part in parts) parts - part else parts + part
+                        }
+                    }
                     SettingRow(
                         title = "导入配置",
-                        desc = "读回上面那个文件。导入后主题和底栏会立刻切换，不用重启",
-                        state = "导入",
+                        desc = if (picking) "将先保存本机快照。旧版备份仅包含桌面偏好" else "选择恢复范围，再确认导入",
+                        state = if (!picking) "选择" else if (parts.isEmpty()) "取消" else "确认导入",
                         ok = false
                     ) {
+                        if (!picking || parts.isEmpty()) { picking = !picking; return@SettingRow }
+                        val selected = parts
+                        picking = false
                         scope.launch {
-                            val outcome = withContext(Dispatchers.IO) { importConfig(ctx) }
+                            val outcome = withContext(Dispatchers.IO) { importConfig(ctx, selected) }
                             when (outcome) {
                                 is ImportOutcome.Ok -> {
                                     DockSignal.bump()
                                     BarSignal.bump()
                                     AppIconSignal.bump()
                                     ThemeSignal.notifyChanged()
-                                    Toast.makeText(ctx, "已导入 ${outcome.count} 项配置", Toast.LENGTH_LONG).show()
+                                    Toast.makeText(ctx, "已导入所选配置", Toast.LENGTH_LONG).show()
                                 }
                                 ImportOutcome.NotFound ->
                                     Toast.makeText(ctx, "没找到配置文件，先导出一次", Toast.LENGTH_LONG).show()
@@ -2290,7 +2327,7 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                     val snapLabel = remember { com.example.carlauncher.data.ConfigSnapshots.latestLabel(ctx) }
                     SettingRow(
                         title = "回滚上次配置",
-                        desc = if (snapLabel != null) "恢复 $snapLabel 的自动快照（含主题、布局、插件缓存）"
+                        desc = if (snapLabel != null) "恢复 $snapLabel 的自动快照（含主题、布局、分类和规则）"
                         else "还没有自动快照；改动布局、主题或导入前会自动留一份",
                         state = "回滚",
                         ok = false
@@ -2350,7 +2387,7 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 listOf(SettingsIndex.COMMON, 1, 2, 3, 4, 5, 0, 6).forEach { i ->
-                    val name = tabNames[i]
+                    val name = tabNames[i] + if (i in 5..6 && unreadUpdates(i == 6)) "  ●" else ""
                     val on = tab == i && searchTerm.isBlank()
                     PressableBox(onClick = {
                         searchTerm = ""
@@ -2451,6 +2488,11 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                         .padding(end = 6.dp)
                 ) {
                     if (searchTerm.isNotBlank() || tab == SettingsIndex.COMMON) {
+                        if (searchTerm.isBlank()) {
+                            Section(null) {
+                                SetupGuide { dest, sub -> tab = dest; subTab = sub }
+                            }
+                        }
                         SettingsShortcuts(searchTerm) { dest, sub, target ->
                             flashSetting = if (searchTerm.isNotBlank()) target else ""
                             searchTerm = ""
@@ -3850,7 +3892,7 @@ sealed interface ImportOutcome {
 /** 导出：带 schema 头的 key=type:value 文本，旧版桌面也能读；主题偏好一并在内 */
 private fun exportConfig(ctx: Context): String? {
     val body = com.example.carlauncher.data.ConfigCodec.encodeExport(
-        Prefs.exportAll(ctx),
+        PortableSettings.export(ctx),
         com.example.carlauncher.data.ConfigCodec.CURRENT_SCHEMA
     )
     val main = configFile()
@@ -3869,18 +3911,19 @@ private fun exportConfig(ctx: Context): String? {
 }
 
 /** 导入：先按 schema 迁移，认不出来的行跳过；未知版本/损坏文件明确报原因 */
-private fun importConfig(ctx: Context): ImportOutcome {
+private fun importConfig(ctx: Context, parts: Set<PortableSettings.Part>): ImportOutcome {
     val candidates = listOf(configFile(), legacyConfigFile(), configFileFallback(ctx))
-    val f = candidates.firstOrNull { it.isFile } ?: return ImportOutcome.NotFound
+    val f = candidates.filter { it.isFile }.maxByOrNull { it.lastModified() } ?: return ImportOutcome.NotFound
+    if (f.length() !in 1L..4_194_304L) return ImportOutcome.Corrupt
     val text = runCatching { f.readText() }.getOrNull() ?: return ImportOutcome.Corrupt
     return when (val dec = com.example.carlauncher.data.ConfigCodec.decodeExport(text)) {
         com.example.carlauncher.data.ConfigCodec.DecodeResult.Empty -> ImportOutcome.NotFound
         is com.example.carlauncher.data.ConfigCodec.DecodeResult.TooNew -> ImportOutcome.TooNew
         is com.example.carlauncher.data.ConfigCodec.DecodeResult.Ok -> {
             runCatching {
-                com.example.carlauncher.data.ConfigSnapshots.capture(ctx, "before_import")
+                checkNotNull(com.example.carlauncher.data.ConfigSnapshots.capture(ctx, "before_import"))
                 val migrated = com.example.carlauncher.data.ConfigMigrations.migrateEntries(dec.entries, dec.schema)
-                val n = Prefs.importAll(ctx, migrated)
+                val n = PortableSettings.restore(ctx, migrated, parts, pause = true)
                 if (n > 0) com.example.carlauncher.data.ConfigMigrations.markCurrent(ctx)
                 if (n > 0) ImportOutcome.Ok(n) else ImportOutcome.Corrupt
             }.getOrDefault(ImportOutcome.Corrupt)

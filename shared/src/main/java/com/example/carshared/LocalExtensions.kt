@@ -18,6 +18,7 @@ object LocalExtensions {
     }
 
     private fun verified(ctx: Context, module: Module): ApplicationInfo? = runCatching {
+        if (module == Module.SCENE && android.os.Build.VERSION.SDK_INT < 29) return null
         val pm = ctx.packageManager
         @Suppress("DEPRECATION")
         val info = pm.getApplicationInfo(module.id, PackageManager.GET_META_DATA)

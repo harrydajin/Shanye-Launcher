@@ -71,16 +71,21 @@ object ServiceProbe {
             out.add(Item("内容资源", false, "未启用"))
         } else {
             val res = request(ctx, "${services.contentBase}/car/wallpapers/catalog.json", "GET", token)
-            val ok = res.code in 200..299
-            out.add(Item("内容资源", ok, if (ok) "可达" else res.detail, res.code == 401))
+            val rows = runCatching { JSONObject(res.body).optJSONArray("wallpapers") }.getOrNull()
+            out.add(Item("内容资源", res.ok && rows != null, when {
+                !res.ok -> res.detail
+                rows == null -> "已连接，无法读取壁纸目录"
+                rows.length() == 0 -> "已连接，暂无云端壁纸，可导入本地文件"
+                else -> "已连接，目录提供 ${rows.length()} 张壁纸"
+            }, res.code == 401))
         }
 
         if (services.geoBase.isBlank()) {
             out.add(Item("地理查询", false, "未启用"))
         } else {
-            val res = request(ctx, "${services.geoBase}/geo", "GET", token)
-            val ok = res.code in 200..299
-            out.add(Item("地理查询", ok, if (ok) "可达" else res.detail, res.code == 401))
+            val res = request(ctx, "${services.geoBase}/geo?probe=1", "GET", token)
+            val configured = runCatching { JSONObject(res.body).opt("configured") as? Boolean }.getOrNull()
+            out.add(geoStatus(res.code, configured, res.detail))
         }
 
         if (services.releaseBase.isBlank()) {
@@ -105,6 +110,13 @@ object ServiceProbe {
             }
         }
         return out
+    }
+
+    internal fun geoStatus(code: Int, configured: Boolean?, detail: String) = when {
+        code !in 200..299 -> Item("地理查询", false, detail, code == 401)
+        configured == true -> Item("地理查询", true, "已配置高德服务，未发起实际搜索")
+        configured == false -> Item("地理查询", false, "服务器尚未配置高德 Web 服务 Key")
+        else -> Item("地理查询", false, "地址可达，旧服务未报告配置状态。可尝试地点搜索或升级服务")
     }
 
     private data class Reply(

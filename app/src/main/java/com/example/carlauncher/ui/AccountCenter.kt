@@ -579,7 +579,7 @@ fun AccountCenterSection() {
             voiceDraft = base
             contentDraft = base
             geoDraft = base
-            releaseDraft = if (extension || base == extensionBase) "" else base
+            releaseDraft = prefs.customReleaseBase.takeIf { !extension && base != extensionBase && it.isNotBlank() && ServiceConfigRules.sameHttpsOrigin(it, base) }.orEmpty()
             tokenDraft = ""
             checkedAccess = if (hasCredential && loginBase == base) null else base to policy
             saveCustom()
@@ -620,7 +620,7 @@ fun AccountCenterSection() {
                     value = quickDraft,
                     placeholder = "cloud.example.com",
                     hint = if (configured) "连接成功后会替换各项地址。换站点需重新登录。"
-                    else "填入构建工具提供的域名即可自动配置语音、壁纸、地理和更新服务。"
+                    else "填入域名可连接语音、壁纸和地点搜索。桌面默认从 GitHub 更新，工具优先查云端。"
                 ) { if (!connecting && it.length <= 180) { quickDraft = it; connectError = null } }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (!showAdvanced) {
@@ -661,7 +661,7 @@ fun AccountCenterSection() {
                     label = "内容资源",
                     value = contentDraft,
                     placeholder = "https://cloud.example.com",
-                    hint = "用于壁纸、语音模型下载。登录后允许网易云和酷狗查询在线歌词。"
+                    hint = "用于壁纸和语音模型下载。在线歌词可在「外观 → 歌词」单独开启。"
                 ) { if (it.length <= 180) contentDraft = it }
                 ServiceAddressField(
                     label = "地理查询",

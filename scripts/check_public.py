@@ -72,7 +72,7 @@ def scan(name, data, errors, depth=0, *, embedded_font=False):
     low = name.lower()
     file = low.split("/")[-1]
     if (file == "libaec.so" or low.endswith("assets/shanye/service.txt") or
-            file in {"private-cloud.apk", "private-voice.apk", "private-scene.apk"} or
+            file in {"private-cloud.apk", "private-voice.apk", "private-scene.apk", "private-wake.apk"} or
             low.startswith(("local-private/", "third_party_private/"))):
         errors.add((name, "local extension data"))
     # AAPT can shorten the resource name. Only the known embedded font in a credited
@@ -81,6 +81,8 @@ def scan(name, data, errors, depth=0, *, embedded_font=False):
         known_font = hashlib.sha256(data).hexdigest() == MISANS_SHA256
         if (file == "misans_vf.ttf" or known_font) and not (embedded_font and known_font):
             errors.add((name, "standalone, unknown or uncredited MiSans font"))
+    if "/assets/ivw/" in low or low.endswith("/assets/local.properties"):
+        errors.add((name, "excluded voice resources"))
     if (file == "libscenejni.so" or low.endswith(".mpkg")
             or "/assets/fonts/" in low or "/assets/shaders/" in low or "/assets/materials/" in low):
         errors.add((name, "excluded third-party renderer, scene or font"))

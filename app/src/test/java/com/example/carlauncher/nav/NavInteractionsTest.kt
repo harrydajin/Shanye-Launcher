@@ -16,6 +16,14 @@ class NavInteractionsTest {
     }
 
     private val hit = GeoLookup.Hit("市医院",35.2,112.0)
+    @Test fun authenticationAndConfigurationErrorsStayDistinctAndDoNotRetry() = runBlocking {
+        for (reason in listOf(GeoLookup.Failure.AUTH, GeoLookup.Failure.CONFIG)) {
+            var calls = 0
+            val result = NavSearch.find { calls++; GeoLookup.Results(failure = reason) }
+            assertEquals(reason, result.failure)
+            assertEquals(1, calls)
+        }
+    }
     @Test fun successfulSearchDoesNotRetry() = runBlocking {
         val result = NavSearch.find { assertEquals(1, it); GeoLookup.Results(listOf(hit, hit)) }
         assertEquals(listOf(hit), result.hits)

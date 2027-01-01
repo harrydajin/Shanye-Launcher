@@ -129,6 +129,11 @@ class VoiceActivity : Activity() {
     private val statusTicker = object : Runnable {
         override fun run() {
             if (currentPage == pageStatus || currentPage == pageEngine) refresh()
+            if (currentPage == pageWake) detectorStatus?.text = when {
+                !WakeService.isAlive() -> "未启动"
+                !SherpaWake.isRunning() -> "暂未监听"
+                else -> WakeProvider.status()
+            }
             uiHandler.postDelayed(this, 1200L)
         }
     }
@@ -195,6 +200,8 @@ class VoiceActivity : Activity() {
             currentPage = savedInstanceState.getInt(KEY_CURRENT_PAGE, pageStatus)
         } else if (intent?.getStringExtra("extension_page") == "aec") {
             currentPage = pageAec
+        } else if (intent?.getStringExtra("extension_page") == "wake") {
+            currentPage = pageWake
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
         window.statusBarColor = bgColor
@@ -274,6 +281,7 @@ class VoiceActivity : Activity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.getStringExtra("extension_page") == "aec") showPage(pageAec)
+        if (intent.getStringExtra("extension_page") == "wake") showPage(pageWake)
     }
 
     override fun onResume() {
@@ -768,6 +776,7 @@ class VoiceActivity : Activity() {
         return col
     }
 
+    private var detectorStatus: TextView? = null
     private fun buildWakePage(): View {
         val col = pageColumn()
 
@@ -870,7 +879,18 @@ class VoiceActivity : Activity() {
 
         val engineCard = card()
         engineCard.addView(sectionTitle("唤醒引擎"))
-        engineCard.addView(infoRow("离线唤醒", "sherpa-onnx 关键词识别"))
+        val detector = WakeProvider.label(this)
+        if (detector != null) {
+            engineCard.addView(buildSwitchRow("$detector 唤醒",
+                "将降噪后的音频交给本机服务识别唤醒词。授权需联网，准备中或失败时使用 Sherpa。",
+                WakeProvider.enabled(this)) { use ->
+                WakeProvider.select(this, use)
+                if (hasMic()) VoiceBridge.reloadWake(this)
+            }.row)
+            val status = infoRowValue("当前唤醒", WakeProvider.status())
+            detectorStatus = status.second
+            engineCard.addView(status.first)
+        } else engineCard.addView(infoRow("离线唤醒", "Sherpa 关键词识别"))
         engineCard.addView(bodyText(
             "唤醒词保存在本机，修改后立即生效。离线唤醒与中文听写均已内置。"
         ))
@@ -1315,8 +1335,9 @@ class VoiceActivity : Activity() {
         netSchemeValue.text = net.label
         netSchemeValue.setTextColor(if (net.online) accent else warning)
 
+        detectorStatus?.text = WakeProvider.status()
         wakeSchemeValue.text = when (ws.phase) {
-            WakeService.WakePhase.READY -> "sherpa-onnx 离线关键词"
+            WakeService.WakePhase.READY -> WakeProvider.status()
             WakeService.WakePhase.AUTH_FAILED -> "离线唤醒启动失败"
             WakeService.WakePhase.STARTING -> "正在加载离线模型"
             WakeService.WakePhase.STOPPED -> "未启动"
@@ -1347,8 +1368,6 @@ class VoiceActivity : Activity() {
 
         val aec = VoiceBridge.aecEngine(this)
         aecSchemeValue.text = when {
-            ws.phase == WakeService.WakePhase.READY && ws.engine == WakeService.WakeEngine.SHERPA ->
-                "SpeexDSP（开源唤醒兜底）"
             aec == VoiceBridge.AEC_UNISOUND -> "云知声 AEC"
             else -> "SpeexDSP"
         }

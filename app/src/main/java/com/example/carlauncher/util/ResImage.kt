@@ -44,7 +44,7 @@ object ResImage {
         return runCatching {
             val res = ctx.resources
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            res.openRawResource(id).use { BitmapFactory.decodeStream(it, null, bounds) }
+            BitmapFactory.decodeResource(res, id, bounds.apply { inScaled = false })
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
 
             var sample = 1
@@ -55,7 +55,7 @@ object ResImage {
                 inSampleSize = sample
                 inPreferredConfig = Bitmap.Config.RGB_565
             }
-            val bmp = res.openRawResource(id).use { BitmapFactory.decodeStream(it, null, opts) }
+            val bmp = BitmapFactory.decodeResource(res, id, opts.apply { inScaled = false })
                 ?: return null
             val img = bmp.asImageBitmap()
             cache.put(id, img)

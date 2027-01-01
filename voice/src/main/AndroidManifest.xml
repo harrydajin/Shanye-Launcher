@@ -23,6 +23,7 @@
     <!-- 桌面按包名探测/拉起本应用 -->
     <queries>
         <package android:name="com.shanoye.extension.voice" />
+        <package android:name="com.shanoye.extension.wake" />
         <package android:name="com.shanoye.extension.cloud" />
         <package android:name="com.example.carlauncher" />
         <package android:name="com.autonavi.amapauto" />

@@ -63,7 +63,7 @@ object SystemStatus {
             BluetoothProfile.A2DP,
             BluetoothProfile.HEADSET
         )
-        profiles.any { adapter.getProfileConnectionState(it) == BluetoothProfile.STATE_CONNECTED }
+        profiles.any { adapter.getProfileConnectionState(it) == android.bluetooth.BluetoothAdapter.STATE_CONNECTED }
     }.getOrDefault(false)
 
     /**
@@ -75,6 +75,7 @@ object SystemStatus {
     fun cellularLevel(ctx: Context): Int = runCatching {
         val tm = ctx.getSystemService(TelephonyManager::class.java) ?: return -1
         if (tm.simState != TelephonyManager.SIM_STATE_READY) return -1
+        if (android.os.Build.VERSION.SDK_INT < 28) return -1
         val ss = tm.signalStrength ?: return 0
         ss.level.coerceIn(0, 4)
     }.getOrDefault(-1)

@@ -76,7 +76,7 @@ internal object CommunityReleases {
     }
 
     /** GitHub redirects latest -> tagged release -> signed asset URL. Check every hop before opening. */
-    fun open(url: String): HttpURLConnection {
+    fun open(url: String, offset: Long = 0): HttpURLConnection {
         var uri = URI(url)
         val file = uri.rawPath.substringAfterLast('/')
         require(file == SUMS || apk.matches(file)) { "GitHub 文件名无效" }
@@ -89,10 +89,12 @@ internal object CommunityReleases {
                 useCaches = false
                 setRequestProperty("User-Agent", "Shanye-Launcher")
                 setRequestProperty("Accept-Encoding", "identity")
+                if (offset > 0L) setRequestProperty("Range", "bytes=$offset-")
             }
             try {
                 when (val code = conn.responseCode) {
                     200 -> return conn
+                    206, 416 -> if (offset > 0L) return conn else error("GitHub 返回了不完整的文件")
                     301, 302, 303, 307, 308 -> uri = uri.resolve(conn.getHeaderField("Location") ?: error("GitHub 重定向缺少地址"))
                     else -> error("GitHub 下载失败（HTTP $code）")
                 }
@@ -105,10 +107,33 @@ internal object CommunityReleases {
         error("GitHub 重定向次数过多")
     }
 
-    fun fetch(): String {
-        val conn = open("$PAGE/download/$SUMS")
+    fun fetch(): String = readText(open("$PAGE/download/$SUMS"), "校验清单")
+
+    /** Fetch only the public tag selected by the user. Do not reuse the cloud session or trust store. */
+    fun notesUrl(number: String): String {
+        require(version.matches(number))
+        return "https://api.github.com/repos$REPOSITORY/releases/tags/v$number"
+    }
+
+    fun releaseNotes(number: String): String {
+        val connection = URI(notesUrl(number)).toURL().openConnection() as HttpsURLConnection
+        connection.apply {
+            instanceFollowRedirects = false
+            connectTimeout = 6_000
+            readTimeout = 8_000
+            useCaches = false
+            setRequestProperty("User-Agent", "Shanye-Launcher")
+            setRequestProperty("Accept", "application/vnd.github+json")
+        }
+        val release = org.json.JSONObject(readText(connection, "更新日志"))
+        require(release.optString("tag_name") == "v$number" && !release.optBoolean("draft") &&
+            !release.optBoolean("prerelease"))
+        return (release.opt("body") as? String).orEmpty()
+    }
+
+    private fun readText(conn: HttpURLConnection, label: String): String {
         try {
-            require(conn.contentLengthLong <= LIMIT) { "GitHub 校验清单过大" }
+            require(conn.responseCode == 200 && conn.contentLengthLong <= LIMIT) { "GitHub ${label}不可用" }
             return conn.inputStream.use { stream ->
                 val data = ByteArray(LIMIT + 1)
                 var length = 0
@@ -117,7 +142,7 @@ internal object CommunityReleases {
                     if (read < 0) break
                     length += read
                 }
-                require(length in 1..LIMIT) { "GitHub 校验清单大小无效" }
+                require(length in 1..LIMIT) { "GitHub ${label}大小无效" }
                 String(data, 0, length, Charsets.UTF_8)
             }
         } finally {

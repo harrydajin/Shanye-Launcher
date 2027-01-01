@@ -18,7 +18,27 @@ import java.nio.ByteBuffer
  * 旧版桌面仍走原来的 Bitmap Bundle 协议时，SceneStateProvider.get_frame 会按需
  * 从共享内存快照出一张 Bitmap。
  */
+// Android 8.0 uses FrameHub. Keep API 27 types out of the public method signatures.
 object MirrorShm {
+    private val supported get() = android.os.Build.VERSION.SDK_INT >= 27
+    val available get() = supported && SharedFrames.available
+    val width get() = if (supported) SharedFrames.width else 0
+    val height get() = if (supported) SharedFrames.height else 0
+    val generation get() = if (supported) SharedFrames.generation else 0
+    fun ensure(w:Int,h:Int,blurRadius:Int,fps:Int,passes:Int) =
+        supported && SharedFrames.ensure(w,h,blurRadius,fps,passes)
+    fun updateConfig(blurRadius:Int,fps:Int,passes:Int) {
+        if (supported) SharedFrames.updateConfig(blurRadius,fps,passes)
+    }
+    fun publish(src:ByteBuffer, preblurred:Boolean) = supported && SharedFrames.publish(src,preblurred)
+    fun meta() = if (supported) SharedFrames.meta() else null
+    fun sharedMemory(): android.os.Parcelable? = if (supported) SharedFrames.sharedMemory() else null
+    fun snapshotBitmap() = if (supported) SharedFrames.snapshotBitmap() else null
+    fun release() { if (supported) SharedFrames.release() }
+}
+
+@android.annotation.TargetApi(27)
+private object SharedFrames {
     private const val TAG = "CarWallpaper"
     private const val SLOTS = MirrorShmLayout.SLOTS
     private const val PROT_READ_WRITE = 1 or 2
@@ -153,7 +173,7 @@ object MirrorShm {
     }
 
     @Synchronized
-    fun sharedMemory(): SharedMemory? = if (available) shm else null
+    fun sharedMemory(): android.os.Parcelable? = if (available) shm else null
 
     @Synchronized
     fun snapshotBitmap(): Bitmap? {

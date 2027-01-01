@@ -352,7 +352,7 @@ object DayNight {
         if (MtFujiScene.isInstalled(ctx)) {
             out.add(MtFujiScene.TITLE to MtFujiScene.PATH)
         }
-        for (f in SceneStore.importedFiles(ctx)) {
+        for (f in SceneStore.importedFiles(ctx) + StudioScenes.list(ctx)) {
             out.add(SceneStore.localTitle(ctx, f) to f.absolutePath)
         }
         return out

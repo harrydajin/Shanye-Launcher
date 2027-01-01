@@ -145,6 +145,7 @@ object ContainerProbe {
         return canCreateDisplay && canLaunchCrossDisplay && canInject
     }
 
+    @android.annotation.SuppressLint("WrongConstant") // Optional system flags match VirtualPane. Rejection fails the probe.
     private fun canCreateVirtualDisplay(ctx: Context): Boolean {
         val thread = HandlerThread("container-probe")
         thread.start()

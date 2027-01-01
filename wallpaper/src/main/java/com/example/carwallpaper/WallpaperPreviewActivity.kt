@@ -203,6 +203,8 @@ class WallpaperPreviewActivity : Activity() {
         cloudTab = tabButton("云端壁纸") { switchTab(1) }
         tabs.addView(localTab, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(6) })
         tabs.addView(cloudTab, LinearLayout.LayoutParams(0, dp(40), 1f).apply { leftMargin = dp(6) })
+        tabs.addView(tabButton("＋ 导入") { pickLocalMedia() }.apply { styleTab(this, false) },
+            LinearLayout.LayoutParams(dp(104),dp(40)).apply { leftMargin = dp(12) })
         root.addView(tabs)
 
         // 分类筛选栏：本地和云端共用，点分类筛选列表，右侧可新建/管理分类
@@ -2213,7 +2215,8 @@ class WallpaperPreviewActivity : Activity() {
                 }
             }
             runCatching {
-                for (f in SceneStore.importedFiles(app)) {
+                StudioScenes.prepare(app)
+                for (f in SceneStore.importedFiles(app) + StudioScenes.list(app)) {
                     val path = f.absolutePath
                     if (loaded.none { it.path == path }) {
                         val plan = DayNight.planFor(app, path)
@@ -2318,7 +2321,7 @@ class WallpaperPreviewActivity : Activity() {
         listBox.removeAllViews()
         if (entries.isEmpty()) {
             listBox.addView(TextView(this).apply {
-                text = if (entriesLoaded) "本地暂无壁纸，去「云端壁纸」下载" else "正在读取场景…"
+                text = if (entriesLoaded) "点「＋ 导入」选择 .mpkg、图片或视频" else "正在读取场景…"
                 setTextColor(Color.parseColor("#8FA3B8"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 setPadding(dp(4), dp(12), 0, dp(12))
@@ -2609,7 +2612,7 @@ class WallpaperPreviewActivity : Activity() {
             err != null && cloudItems.isEmpty() -> err
             err != null -> "刷新失败，显示上次清单 · 共 ${cloudItems.size} 款"
             cloudLoading -> "正在刷新云端壁纸清单…"
-            cloudItems.isEmpty() -> "云端仓库暂无壁纸"
+            cloudItems.isEmpty() -> "云端还没有壁纸。可回本地导入图片、视频或 .mpkg"
             else -> {
                 val downloaded = cloudItems.count { item -> cloudInstalled(item) }
                 "云端共 ${cloudItems.size} 款 · 已下载 $downloaded 款 · 点「下载」保存到本机"
@@ -2623,9 +2626,15 @@ class WallpaperPreviewActivity : Activity() {
         cloudListBox.removeAllViews()
         if (cloudItems.isEmpty()) {
             // 阻断/加载失败统一由顶部 cloudStatus 显示一次，列表区不再重复同一句提示
-            if (cloudError != null) return
+            if (!cloudLoading) {
+                cloudListBox.addView(pillButton("＋ 导入本地图片、视频或 .mpkg", Color.parseColor("#213851"), Color.WHITE) {
+                    switchTab(0)
+                    pickLocalMedia()
+                })
+                if (cloudError != null) return
+            }
             cloudListBox.addView(TextView(this).apply {
-                text = if (cloudLoading) "正在读取云端壁纸…" else "云端仓库暂无壁纸"
+                text = if (cloudLoading) "正在读取云端壁纸…" else "云端还没有壁纸。可回本地导入图片、视频或 .mpkg"
                 setTextColor(Color.parseColor("#8FA3B8"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 setPadding(dp(4), dp(12), 0, dp(12))

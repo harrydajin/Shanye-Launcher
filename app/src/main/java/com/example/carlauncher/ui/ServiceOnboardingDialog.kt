@@ -79,9 +79,9 @@ fun ServiceOnboardingDialog(
                     lineHeight = 21.sp
                 )
                 Spacer(Modifier.height(12.dp))
-                OnboardingLine("桌面、灵动岛和本地壁纸可直接使用。安装山野语音后，离线唤醒和中文听写会自动就绪。")
+                OnboardingLine("在「设置 → 常用 → 首次设置与权限」按需授权。灵动岛、语音和壁纸可在「工具」安装。")
                 Spacer(Modifier.height(8.dp))
-                OnboardingLine("需要在线识别、AI 对话或云端资源时，在「设置 → 云端服务」填写 HTTPS 地址。仅在服务器要求时登录。")
+                OnboardingLine("离线唤醒与常用指令无需账号。AI 对话、语音选点和云端资源可在「设置 → 云端服务」按需配置。")
                 Spacer(Modifier.height(18.dp))
                 Row(
                     Modifier.fillMaxWidth(),
@@ -105,7 +105,7 @@ fun ServiceOnboardingDialog(
                                 .background(t.accentSoft)
                                 .padding(horizontal = 20.dp, vertical = 11.dp)
                         ) {
-                            Text("配置自建服务", color = t.accent, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                            Text("连接云端", color = t.accent, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                         }
                     }
                 }

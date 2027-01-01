@@ -130,14 +130,18 @@ object VoiceEngine {
             MediaRecorder.AudioSource.VOICE_RECOGNITION
         )
         for (src in sources) {
-            val r = runCatching {
+            val r = try {
                 AudioRecord(
                     src, SR,
                     AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT,
                     minBuf * 4
                 )
-            }.getOrNull() ?: continue
+            } catch (_: SecurityException) {
+                return null
+            } catch (_: Exception) {
+                continue
+            }
             if (r.state == AudioRecord.STATE_INITIALIZED) {
                 Log.i(TAG, "音源=$src 采样=$SR")
                 return r

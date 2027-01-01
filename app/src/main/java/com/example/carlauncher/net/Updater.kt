@@ -11,7 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
-import java.io.FileOutputStream
+import kotlinx.coroutines.isActive
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
@@ -147,16 +147,16 @@ object Updater {
         state.value = state.value.copy(busy = true, progress = 0, text = "开始下载…")
 
         val apk = File(ctx.cacheDir, APK_NAME)
-        val ok = withContext(Dispatchers.IO) {
-            runCatching { download(ctx, info, apk) }.getOrElse {
-                Log.w(TAG, "下载失败 ${it.javaClass.simpleName}")
-                false
-            }
+        val failure = withContext(Dispatchers.IO) {
+            runCatching { download(ctx, info, apk) }.exceptionOrNull()
         }
-
-        if (!ok) {
-            apk.delete()
-            state.value = UiState(checked = true, text = "下载失败，请重新检查更新或使用 U 盘安装")
+        if (failure != null) {
+            val message = when (failure) {
+                is PackageTransfer.Stopped -> "已取消，点下载安装继续"
+                is PackageTransfer.Invalid -> failure.hint
+                else -> "下载中断，点下载安装继续，或使用 U 盘安装"
+            }
+            state.value = state.value.copy(busy=false, progress=-1, text=message)
             return
         }
 
@@ -259,47 +259,23 @@ object Updater {
         }
     }
 
-    private fun download(ctx: Context, info: Info, out: File): Boolean {
-        out.parentFile?.mkdirs()
-        val conn = if (info.source.isBlank()) CommunityReleases.open(info.url)
-        else (URL(info.url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15_000
-            readTimeout = 30_000
-            instanceFollowRedirects = false
-            AppEndpoints.releaseToken(ctx, url.toString()).takeIf { it.isNotBlank() }?.let {
-                setRequestProperty("X-CarCloud-Token", it)
-            }
-        }
-        if (info.source.isNotBlank()) ServerTls.configure(ctx, conn)
-        try {
-            if (conn.responseCode != HttpURLConnection.HTTP_OK) return false
-            val total = conn.contentLengthLong
-            val limit = 512L * 1024 * 1024
-            if (total > limit || info.size > limit || (total > 0 && info.size > 0 && total != info.size)) return false
-            var read = 0L
-            var lastTick = 0L
-            conn.inputStream.use { input ->
-                FileOutputStream(out).use { fos ->
-                    val buf = ByteArray(64 * 1024)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        if (read + n > limit || (info.size > 0 && read + n > info.size)) return false
-                        fos.write(buf, 0, n)
-                        read += n
-                        val now = System.currentTimeMillis()
-                        // 每 120ms 刷一次状态就够，刷太勤主线程会被重组拖慢
-                        if (now - lastTick > 120L) {
-                            lastTick = now
-                            val p = if (total > 0) (read * 100 / total).toInt() else -1
-                            state.value = state.value.copy(progress = p, text = "下载中 ${read / 1024}KB / ${total / 1024}KB")
-                        }
-                    }
+    private suspend fun download(ctx: Context, info: Info, out: File) {
+        val job = kotlin.coroutines.coroutineContext
+        PackageTransfer.receive("app", out, info.sha256, info.size, 512L shl 20, { !job.isActive },
+            { p, msg -> state.value = state.value.copy(progress = p, text = msg) }) { offset ->
+            val conn = if (info.source.isBlank()) CommunityReleases.open(info.url, offset)
+            else (URL(info.url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15_000
+                readTimeout = 30_000
+                instanceFollowRedirects = false
+                setRequestProperty("Accept-Encoding", "identity")
+                if (offset > 0) setRequestProperty("Range", "bytes=$offset-")
+                AppEndpoints.releaseToken(ctx, url.toString()).takeIf { it.isNotBlank() }?.let {
+                    setRequestProperty("X-CarCloud-Token", it)
                 }
             }
-            return read > 0 && (info.size <= 0 || read == info.size) && (total <= 0 || read == total)
-        } finally {
-            conn.disconnect()
+            if (info.source.isNotBlank()) ServerTls.configure(ctx, conn)
+            conn
         }
     }
 

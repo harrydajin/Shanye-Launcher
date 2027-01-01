@@ -468,7 +468,9 @@ object NavEngine {
     private fun currentLocation(ctx: Context, timeoutMs: Long): Pair<Double, Double>? {
         val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
 
-        cachedLocation(lm)?.let { return it }
+        if (ctx.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
+            ctx.checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) return null
+        cachedLocation(ctx,lm)?.let { return it }
 
         val latch = CountDownLatch(1)
         var got: Location? = null
@@ -516,7 +518,9 @@ object NavEngine {
     }
 
     /** 系统缓存里的点，超过 10 分钟就当他没有（车可能已经开出去几十公里） */
-    private fun cachedLocation(lm: LocationManager): Pair<Double, Double>? {
+    private fun cachedLocation(ctx: Context, lm: LocationManager): Pair<Double, Double>? {
+        if (ctx.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
+            ctx.checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) return null
         var best: Location? = null
         listOf(
             LocationManager.GPS_PROVIDER,
@@ -608,6 +612,7 @@ object NavEngine {
         return RootShell.isKnownRooted()
     }
 
+    @android.annotation.SuppressLint("WrongConstant") // FLAG_RECEIVER_INCLUDE_BACKGROUND is absent in the public SDK.
     private fun broadcastAmap(ctx: Context, action: String): Boolean {
         val pkg = pkgOf(ctx, NavApp.AMAP_AUTO) ?: return false
         val fullscreen = com.example.carlauncher.util.VirtualPane.zoomed

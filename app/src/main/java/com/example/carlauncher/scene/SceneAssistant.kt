@@ -122,6 +122,11 @@ internal object SceneAssistant {
     fun running(event: SceneEvent) = jobs.containsKey(event)
     fun deadline(event: SceneEvent) = jobs[event]?.dueAt
 
+    fun reloadSettings(ctx: Context) {
+        stopAutomatic()
+        init(ctx)
+    }
+
     fun init(context: Context) {
         app = context.applicationContext
         val saved = prefs
@@ -209,6 +214,7 @@ internal object SceneAssistant {
     }
 
     private fun stopAutomatic() {
+        ManualHabits.stop()
         SceneTips.clear()
         cancelAutomatic("已暂停自动执行")
         recall.clear()
@@ -330,10 +336,13 @@ internal object SceneAssistant {
         return previous
     }
 
+    fun refreshWatch() = watch()
+
     private fun watch(screenOn: Boolean = interactive()) {
         val enabled = screenOn && !paused
         val phoneNeeded = enabled && (enabled(SceneEvent.CONNECT) || enabled(SceneEvent.DISCONNECT))
-        val navNeeded = enabled && (enabled(SceneEvent.NAV_START) || enabled(SceneEvent.NAV_END))
+        val navNeeded = enabled && (enabled(SceneEvent.NAV_START) || enabled(SceneEvent.NAV_END) ||
+            ManualHabits.saved.any { it.kind == PatternKind.VOLUME })
         SceneSensors.watch(screenOn && (diagnostics || enabled && (enabled(SceneEvent.DEPART) || enabled(SceneEvent.TRIP_END))), screenOn)
         if (!phoneNeeded) {
             phoneWatcher?.cancel()
@@ -373,6 +382,8 @@ internal object SceneAssistant {
                 recall.forget(SceneEvent.CONNECT)
                 observePlayback()
             }
+            if (event == SceneEvent.NAV_START && blockedPlayback() == null) ManualHabits.navigate()
+            if (event == SceneEvent.NAV_END) ManualHabits.endTrip()
             val previous = if (event == SceneEvent.NAV_END) finishTrip(selected(event)) else null
             val initial = trigger.rule
             if (initial.enabled && initial === selected(event) &&
@@ -386,6 +397,7 @@ internal object SceneAssistant {
         val resumed = wake.screen(on, SystemClock.elapsedRealtime())
         SceneSensors.screen(on, resumed)
         if (!on) {
+            ManualHabits.stop()
             SceneHabits.cancel()
             SceneVoice.reset()
             cancelAutomatic("屏幕已关闭")
@@ -406,6 +418,7 @@ internal object SceneAssistant {
     /** BOOT_COUNT avoids replay on HOME presses, activity recreation, or a launcher process restart. */
     fun onHome(activity: MainActivity) {
         home = WeakReference(activity)
+        ManualHabits.home(activity)
         if (SceneTips.current != null && activity.isPageInFront(Page.HOME)) {
             val before = interaction
             activity.window.decorView.postDelayed({
@@ -510,7 +523,7 @@ internal object SceneAssistant {
                             pkg == com.example.carlauncher.data.Prefs.paneLastApp(app) ||
                             pkg in com.example.carlauncher.data.Prefs.splitUsed(app) -> "已跳过，不移动容器应用"
                         runCatching { AppRepository.launch(requireNotNull(activity), pkg) }.getOrDefault(false) ->
-                            "已请求" + action
+                            ("已请求" + action).also { ManualHabits.opened(pkg,false) }
                         else -> "应用启动请求失败"
                     }
                 }
@@ -532,6 +545,11 @@ internal object SceneAssistant {
                 trigger = boot?.copy(rule = rule) ?: SceneTrigger(rule, audio(), SystemClock.elapsedRealtimeNanos()))
         }
         if (!untouched) return
+        val initialGesture = interaction
+        if (ManualHabits.saved.any { it.kind == PatternKind.DIM }) scope.launch {
+            delay(settle + 600L)
+            if (initialGesture == interaction && interactive() && mayPrompt()) ManualHabits.board(home.get())
+        }
         val at = LocalDateTime.now()
         SceneTips.saved.singleOrNull { it.time.includes(at) }?.let {
             runRoutine(it, settle + 1800L)

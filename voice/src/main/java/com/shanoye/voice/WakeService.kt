@@ -167,6 +167,18 @@ class WakeService : Service() {
         mainHandler.postDelayed(wakeRetryTask, delayMs)
     }
 
+    // Keep the recorder alive during reconnects, but never announce a non-listening channel.
+    private val checkDetector = Runnable {
+        if (alive && !bargeInActive && !Dialog.isActive() && !VoiceEngine.isListening() &&
+            !com.shanoye.voice.net.RelayIat.isBusy()) startWake()
+    }
+    private fun reportDetector() {
+        mainHandler.removeCallbacks(checkDetector)
+        if (SherpaWake.ready()) markReady()
+        else setUi(WakePhase.STARTING, WakeProvider.status())
+        if (!SherpaWake.fallbackReady()) mainHandler.postDelayed(checkDetector, if (SherpaWake.ready()) 3000L else 500L)
+    }
+
     private fun markReady(engine: WakeEngine = WakeEngine.SHERPA, detail: String = "") {
         mainHandler.removeCallbacks(wakeRetryTask)
         lastToastKey = null
@@ -221,8 +233,8 @@ class WakeService : Service() {
             Log.i(TAG, "收音/会话/播报插话监听进行中，暂缓挂唤醒监听")
             return
         }
-        if (SherpaWake.matches(word, currentEngine())) {
-            markReady()
+        if (SherpaWake.matches(this, word, currentEngine())) {
+            reportDetector()
             return
         }
         val gen: Int
@@ -241,7 +253,7 @@ class WakeService : Service() {
             }
             // A second selection can arrive while the recorder is being opened.
             if (alive && gen == startGeneration && SherpaWake.isRunning() &&
-                !SherpaWake.matches(currentWord(), currentEngine())) {
+                !SherpaWake.matches(this, currentWord(), currentEngine())) {
                 mainHandler.post { if (alive && gen == startGeneration) startWake() }
             }
         }
@@ -260,7 +272,7 @@ class WakeService : Service() {
             if (ok) SherpaWake.stop()
             return
         }
-        if (ok) markReady() else {
+        if (ok) reportDetector() else {
             setUi(WakePhase.AUTH_FAILED, "请检查中文唤醒词和麦克风权限，稍后会自动重试")
             scheduleWakeRetry(16_000L)
         }
@@ -302,6 +314,7 @@ class WakeService : Service() {
     }
 
     private fun stopEngines() {
+        mainHandler.removeCallbacks(checkDetector)
         mainHandler.removeCallbacks(wakeRetryTask)
         synchronized(wakeLock) {
             startGeneration++
@@ -555,6 +568,7 @@ class WakeService : Service() {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacks(checkDetector)
         // 先落 alive=false，会话收尾里那句"重挂唤醒"才不会在灭屏时又被执行
         alive = false
         ui = WakeUi(WakePhase.STOPPED, "")

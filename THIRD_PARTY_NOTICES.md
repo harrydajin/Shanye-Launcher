@@ -2,6 +2,10 @@
 
 项目自有源码采用 [Apache License 2.0](LICENSE)。授权范围见 [NOTICE](NOTICE)。
 
+## 二维码
+
+工具页使用 ZXing Core 3.5.3 在本机生成二维码。其代码由 ZXing 作者提供，遵循 [Apache License 2.0](LICENSE)。
+
 ## 桌面字体
 
 经典桌面可嵌入小米 MiSans 字体，使用情况见「关于桌面 → 本机信息」。MiSans 由小米提供，遵循[小米字体许可协议](https://hyperos.mi.com/font/download)，不适用本项目的 Apache-2.0 许可。源码仓库不单独提供字库。

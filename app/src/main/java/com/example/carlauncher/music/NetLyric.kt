@@ -48,7 +48,8 @@ object NetLyric {
 
 
     /** 查不到的也记一笔，两分钟内不再去撞 —— 刷新是每秒一次，不拦会一直打接口 */
-    private val failed = HashMap<String, Long>()
+    private val failed = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    fun resetMisses() = failed.clear()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -63,9 +64,9 @@ object NetLyric {
     ): List<LyricLine> {
         if (title.isBlank()) return emptyList()
         val key = keyOf(title, artist)
-        mem[key]?.let { if (!force) return it }
+        synchronized(mem) { mem[key] }?.let { if (!force) return it }
         if (force) {
-            synchronized(failed) { failed.remove(key) }
+            failed.remove(key)
         } else {
             val lastFail = failed[key] ?: 0L
             if (System.currentTimeMillis() - lastFail < 120_000) return emptyList()
@@ -75,15 +76,15 @@ object NetLyric {
         scope.launch {
             try {
                 val got = runCatching { fetch(app, key, title, artist, durationMs) }
-                    .onFailure { Log.w(TAG, "fetch fail: $it") }
+                    .onFailure { Log.w(TAG, "fetch fail: ${it.javaClass.simpleName}") }
                     .getOrDefault(emptyList())
                 if (got.isNotEmpty()) {
-                    mem[key] = got
+                    synchronized(mem) { mem[key] = got }
                     com.example.carlauncher.data.MediaRepo.refreshAsync(app)
                 } else {
+                    if (failed.size > 200) failed.clear()
                     failed[key] = System.currentTimeMillis()
                 }
-                Log.i(TAG, "fetch '$title - $artist' -> ${got.size} lines")
             } finally {
                 synchronized(pending) { pending.remove(key) }
             }
@@ -102,6 +103,7 @@ object NetLyric {
         durationMs: Long,
     ): List<LyricLine> {
         readDisk(ctx, key, durationMs)?.let { return it }
+        if (!LyricAccess.enabled(ctx)) return emptyList()
 
         val q = URLEncoder.encode("$title $artist".trim(), "UTF-8")
         var songs: JSONArray? = null
@@ -115,12 +117,10 @@ object NetLyric {
                 break
             }
             // 405 = 这个出口被限流了（同一 IP 请求太密），换下一个入口
-            Log.i(TAG, "search miss len=${resp.length} head=${resp.take(120)}")
         }
 
         if (songs == null) return emptyList()
         val hit = best(songs, title, artist, durationMs) ?: run {
-            Log.i(TAG, "no match for '$title - $artist'")
             return emptyList()
         }
         val id = hit.optLong("id")
@@ -141,10 +141,8 @@ object NetLyric {
         val lines = Lrc.merge(main, trans)
         // 两分钟的歌唱出两行词，基本是挂错了（或者那首本身就是纯音乐），不如不要
         if (lines.size < 4 && durationMs > 90_000) {
-            Log.i(TAG, "hit '${hit.optString("name")}' id=$id 只有 ${lines.size} 行，判为误配")
             return emptyList()
         }
-        Log.i(TAG, "hit '${hit.optString("name")}' id=$id lines=${lines.size} trans=${trans.isNotEmpty()}")
         if (lines.isNotEmpty()) writeDisk(ctx, key, lrc, tlrc, durationMs)
         return lines
     }
@@ -205,8 +203,7 @@ object NetLyric {
 
 
     private fun http(url: String): String? = runCatching {
-        if (com.example.carlauncher.net.AppEndpoints.contentBase().isBlank() ||
-            !com.example.carlauncher.net.AppEndpoints.hasAccountCredential()) return null
+        if (!LyricAccess.enabled()) return null
         val conn = URL(url).openConnection() as HttpURLConnection
         conn.connectTimeout = 4000
         conn.readTimeout = 5000
@@ -218,7 +215,7 @@ object NetLyric {
         )
         conn.setRequestProperty("Referer", "https://music.163.com/")
         conn.inputStream.bufferedReader().use { it.readText() }
-    }.onFailure { Log.w(TAG, "http ${url.take(90)}: $it") }.getOrNull()
+    }.onFailure { Log.w(TAG, "http: ${it.javaClass.simpleName}") }.getOrNull()
 
     private fun dir(ctx: Context) = File(ctx.filesDir, "netlyric").apply { if (!exists()) mkdirs() }
 

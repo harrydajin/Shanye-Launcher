@@ -18,7 +18,7 @@ internal object NavSearch {
 
     suspend fun find(query: suspend (Int) -> GeoLookup.Results): GeoLookup.Results {
         val first = validated(query(1))
-        if (first.hits.isNotEmpty() || first.failure == GeoLookup.Failure.SERVICE) return first
+        if (first.hits.isNotEmpty() || (first.failure != null && first.failure != GeoLookup.Failure.NETWORK)) return first
         delay(250)
         return validated(query(2))
     }

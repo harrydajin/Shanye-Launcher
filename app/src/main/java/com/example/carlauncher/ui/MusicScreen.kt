@@ -91,6 +91,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import com.example.carlauncher.music.LyricAccess
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -1061,6 +1062,13 @@ private fun LyricEmpty(
     onRetry: (() -> Unit)? = null
 ) {
     val ink = pal.sub
+    val ctx = LocalContext.current
+    var askOnline by remember { mutableStateOf(false) }
+    val online = LyricAccess.enabled(ctx)
+    if (askOnline) LyricPermissionDialog(
+        onAllow = { LyricAccess.set(ctx, true); askOnline = false },
+        onCancel = { askOnline = false }
+    )
     Column(
         Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.Center,
@@ -1091,7 +1099,9 @@ private fun LyricEmpty(
                     if (onRetry != null) Spacer(Modifier.width(10.dp))
                 }
                 if (onRetry != null) {
-                    EmptyAction(pal, "联网重试", filled = !canOpenApp) { onRetry() }
+                    EmptyAction(pal, if (online) "联网重试" else "开启在线歌词", filled = !canOpenApp) {
+                        if (LyricAccess.enabled(ctx)) onRetry() else askOnline = true
+                    }
                 }
             }
         }
@@ -1228,9 +1238,13 @@ internal fun LyricPanel(
                 // 有歌没词，十有八九是音源 App 被冻结了：词要它活着才推得过来。
                 // 所以这里直接给"打开音源"，而不是让用户自己猜。
                 canOpenApp = media.available && !isUsb && onOpenApp != null,
-                hint = if (isUsb) "U 盘里没有同名 .lrc，联网也没匹配到" else null,
+                hint = when {
+                    media.available && !LyricAccess.enabled(lyricCtx) -> if (isUsb) "未找到同名 .lrc，在线歌词未开启" else "只使用播放器和本地歌词，在线歌词未开启"
+                    isUsb -> "U 盘里没有同名 .lrc，联网也没匹配到"
+                    else -> null
+                },
                 onOpenApp = onOpenApp ?: {},
-                onRetry = onRetry
+                onRetry = onRetry.takeIf { media.available && media.title.isNotBlank() }
             )
         } else {
             BoxWithConstraints(Modifier.fillMaxSize()) {

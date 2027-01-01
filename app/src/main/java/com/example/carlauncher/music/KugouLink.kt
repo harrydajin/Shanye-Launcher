@@ -37,7 +37,7 @@ object KugouLink {
     }
 
     /** 负缓存：明确没有歌词的 key 记一下，免得每秒都去敲一次 root / 打一次网络 */
-    private val missing = HashSet<String>()
+    private val missing = java.util.Collections.synchronizedSet(HashSet<String>())
 
     /**
      * @param mediaId 酷狗在 MediaSession 里给的 MEDIA_ID，一般就是纯数字歌曲 id
@@ -69,8 +69,7 @@ object KugouLink {
             }
         }
 
-        // ---- 2. 线上（嘟嘟同款） ----
-        if (title.isNotBlank()) {
+        if (title.isNotBlank() && LyricAccess.enabled()) {
             val lines = fetchOnline(title, artist, durationMs)
             if (lines.isNotEmpty()) {
                 cache[key] = lines
@@ -148,8 +147,7 @@ object KugouLink {
     }
 
     private fun http(url: String): String? = runCatching {
-        if (com.example.carlauncher.net.AppEndpoints.contentBase().isBlank() ||
-            !com.example.carlauncher.net.AppEndpoints.hasAccountCredential()) return null
+        if (!LyricAccess.enabled()) return null
         val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
         conn.connectTimeout = 5000
         conn.readTimeout = 6000

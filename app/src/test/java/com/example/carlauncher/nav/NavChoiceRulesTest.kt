@@ -9,6 +9,18 @@ class NavChoiceRulesTest {
     private val choices = listOf(Place("市医院", "建设路", 500), Place("市医院北院","太行路", 240), Place("市医院分院","建设路", 600))
     private fun parse(text: String, confirm: Boolean = false) = NavChoiceRules.parse(text, choices, confirm)
 
+    @Test fun reviseWithoutCancellingOrStarting() {
+        for (phrase in listOf("算了，换成最近的那个", "还是离我最近的", "不对换成最近那家", "我说的是最近的那个")) {
+            val result = NavChoiceRules.parse(phrase, choices, true, 2, routeView = true)
+            assertEquals(phrase, Action.SELECT, result.action)
+            assertEquals(1, result.index)
+        }
+        assertEquals(Action.CANCEL, parse("算了").action)
+        assertEquals(Action.UNKNOWN, parse("不要最近那个").action)
+        assertEquals(Action.SEARCH, parse("导航到最近的加油站").action)
+        assertEquals(Action.NO_FIX, NavChoiceRules.parse("改成最近的", listOf(Place("市医院","")), true).action)
+    }
+
     @Test fun homeLeavesSelectionWithoutStartingOrStoppingGuidance() {
         for (text in listOf("回到桌面", "回到首页", "小野，请帮我返回主页吧")) {
             assertEquals(Action.REPLACE, parse(text).action)

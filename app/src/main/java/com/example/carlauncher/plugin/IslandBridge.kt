@@ -1400,6 +1400,9 @@ object IslandBridge {
                 val direct = runCatching {
                     val bm = app.getSystemService(android.bluetooth.BluetoothManager::class.java)
                     val adapter = bm?.adapter ?: error("no BluetoothAdapter")
+                    if (android.os.Build.VERSION.SDK_INT >= 31 &&
+                        app.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                        return@runCatching false
                     if (on) adapter.enable() else adapter.disable()
                 }.getOrDefault(false)
                 Log.i(TAG, "system bt on=$on -> direct=$direct")
@@ -1433,6 +1436,11 @@ private object BtLink {
 
     private fun update() {
         val ctx = app ?: return
+        if (android.os.Build.VERSION.SDK_INT >= 31 &&
+            ctx.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            name = ""
+            return
+        }
         val connected = runCatching {
             val names = profiles.values.flatMap { p ->
                 runCatching { p.connectedDevices }.getOrDefault(emptyList())

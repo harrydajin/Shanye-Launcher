@@ -61,7 +61,7 @@ object GeoLookup {
      * 多候选。lat/lon 是车机当前位置，用来让服务器做本地优先排序；
      * 拿不到定位就传 null，退回纯文本搜索的相关度顺序。
      */
-    enum class Failure { NETWORK, SERVICE }
+    enum class Failure { NETWORK, SERVICE, AUTH, CONFIG }
     data class Results(val hits: List<Hit> = emptyList(), val failure: Failure? = null)
 
     fun lookupList(
@@ -80,7 +80,13 @@ object GeoLookup {
             }
         }
         var failure = Failure.SERVICE
-        val o = get(params, retry) { failure = Failure.NETWORK } ?: return Results(failure = failure)
+        val o = get(params, retry, onError = { kind ->
+            failure = when (kind) {
+                "login_required", "access_denied", "unauthorized" -> Failure.AUTH
+                "unconfigured", "config_error", "invalid_key" -> Failure.CONFIG
+                else -> Failure.SERVICE
+            }
+        }) { failure = Failure.NETWORK } ?: return Results(failure = failure)
         if (!o.optBoolean("ok")) {
             Log.w(TAG, "多候选未命中：${o.optString("err")}")
             return if (o.optString("err") == "no poi") Results() else Results(failure = Failure.SERVICE)
@@ -113,13 +119,14 @@ object GeoLookup {
         return RoadEstimate.parse(obj)
     }
 
-    private fun get(params: Map<String, String>, retry: Boolean = false, postData: ByteArray? = null, networkFailure: () -> Unit = {}): JSONObject? {
+    private fun get(params: Map<String, String>, retry: Boolean = false, postData: ByteArray? = null, onError: (String) -> Unit = {}, networkFailure: () -> Unit = {}): JSONObject? {
         lastError = null
         val query = params.entries.joinToString("&") { (k, v) ->
             "$k=" + (runCatching { URLEncoder.encode(v, "UTF-8") }.getOrDefault(""))
         }
         val geoBase = com.example.carlauncher.net.AppEndpoints.geoBase()
         if (geoBase.isBlank()) {
+            onError("config_error")
             Log.w(TAG, "未配置地理查询服务")
             lastError = CloudServiceException(
                 "未配置地理查询服务，请先登录账号或配置自建服务",
@@ -154,6 +161,7 @@ object GeoLookup {
             if (postData != null) conn.outputStream.use { it.write(postData) }
             val code = conn.responseCode
             if (code == 401 || code == 403) {
+                onError(if (code == 401) "login_required" else "access_denied")
                 lastError = CloudServiceException(com.example.carshared.ServiceConfigWire.rejection(code),
                     "geo", if (code == 401) "login_required" else "access_denied")
                 null
@@ -167,6 +175,7 @@ object GeoLookup {
                     .ifBlank { if (code in 500..599) "upstream_error" else "" }
                 val hint = obj?.optString("hint").orEmpty()
                 lastError = CloudServiceException(message, "geo", kind, hint)
+                onError(kind)
                 Log.w(TAG, "HTTP $code kind=$kind")
                 null
             } else {

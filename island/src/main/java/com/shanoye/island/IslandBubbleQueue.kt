@@ -18,17 +18,26 @@ class IslandBubbleQueue(
         val existing = items.indexOfFirst { it.id == msg.id }
         if (existing >= 0) {
             items.removeAt(existing)
-            // 同 id 原位替换：不改变其他排队项，也不因为重复上报反复抢占队首
-            items.add(existing.coerceAtMost(items.size), msg)
-            return existing == 0
+            // Reinsert only when the priority changed. A newly urgent message must not wait.
+            val pos = items.indexOfFirst { it.priority < msg.priority }.let { if (it < 0) items.size else it }
+            val first = items.indexOfFirst { it.priority <= msg.priority }.let { if (it < 0) items.size else it }
+            val index = existing.coerceIn(first, pos)
+            items.add(index, msg)
+            return existing == 0 || index == 0
         }
         if (items.size >= maxSize.coerceAtLeast(1)) {
-            if (items.size <= 1) return false
+            if (items.size <= 1) {
+                if (msg.priority <= items.first().priority) return false
+                items.clear()
+                items.add(msg)
+                return true
+            }
             // 丢弃等待区里优先级最低的最早一条；同优先级仍维持原来的丢弃最早排队策略
             var victim = 1
             for (i in 2 until items.size) {
                 if (items[i].priority < items[victim].priority) victim = i
             }
+            if (items[victim].priority > msg.priority) return false
             items.removeAt(victim)
         }
         if (items.isEmpty()) {
@@ -49,6 +58,14 @@ class IslandBubbleQueue(
         }
         items.add(idx, msg)
         return false
+    }
+
+    fun discardExpired(now:Long): IslandBubbleMessage? {
+        items.removeAll {
+            val limit = if (it.id.startsWith("scene:")) 12_000L else maxOf(30_000L, it.durationMs * 2)
+            now - it.createdAt !in -5000L..limit
+        }
+        return current()
     }
 
     fun current(): IslandBubbleMessage? = items.firstOrNull()

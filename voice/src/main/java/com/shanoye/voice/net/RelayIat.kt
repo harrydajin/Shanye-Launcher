@@ -384,9 +384,13 @@ object RelayIat {
         // 的直接原因，光挪顺序不够，还得留得下这段。
         val bufBytes = maxOf(minBuf * 4, 64_000)
         for (src in intArrayOf(MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC)) {
-            val r = runCatching {
+            val r = try {
                 AudioRecord(src, SR, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufBytes)
-            }.getOrNull() ?: continue
+            } catch (_: SecurityException) {
+                return null
+            } catch (_: Exception) {
+                continue
+            }
             if (r.state == AudioRecord.STATE_INITIALIZED) return r
             runCatching { r.release() }
         }

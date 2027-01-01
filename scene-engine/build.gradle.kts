@@ -7,7 +7,7 @@ android {
     namespace = "com.shanye.scene"
     compileSdk = 34
     defaultConfig {
-        minSdk = 29
+        minSdk = 26
         testInstrumentationRunner = "com.shanye.scene.SceneProbe"
     }
     compileOptions {

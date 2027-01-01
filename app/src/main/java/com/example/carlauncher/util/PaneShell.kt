@@ -1,6 +1,5 @@
 package com.example.carlauncher.util
 
-import android.app.ActivityManager
 import android.content.Context
 import android.util.Log
 import java.util.concurrent.Executors
@@ -207,27 +206,14 @@ object PaneShell {
         probeStarted = false
     }
 
-    /**
-     * 彻底停止某个应用：先用命令通道（标准容器非 Root 优先），失败时再用
-     * 普通应用可用的 killBackgroundProcesses 做一次无害兜底。
-     */
+    /** Report failure when the command channel cannot stop the task. Killing a process cannot confirm task removal. */
     fun forceStop(ctx: Context?, pkg: String): Boolean {
         if (!pkg.matches(Regex("^[A-Za-z0-9_.$]+$"))) return false
         ctx?.let { init(it) }
         val out = execWrite("am force-stop $pkg 2>&1", 8)
         val ok = out != null && !isPermissionDenied(out) &&
             !out.contains("Exception") && !out.contains("Error")
-        if (ok) return true
-        // 普通应用没有 FORCE_STOP_PACKAGES 时，退而求其次杀后台进程；
-        // 它清不掉 task，但能解决多数“进程还活着占着窗口”的残留。
-        val c = ctx ?: appCtx
-        if (c != null) {
-            runCatching {
-                val am = c.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-                am?.killBackgroundProcesses(pkg)
-            }
-        }
-        return false
+        return ok
     }
 
     private fun firstLine(s: String?): String =

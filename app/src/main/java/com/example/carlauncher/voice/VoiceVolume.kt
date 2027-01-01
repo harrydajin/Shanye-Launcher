@@ -78,6 +78,7 @@ object VoiceVolume {
             else SyuAudio.confirmed?.takeIf { it !== check.original && it.max == check.max }?.index
         if (current == null || (check.target != null && current != check.target)) return null
         if (check.target == null) return VoiceIntent.Reply("当前音量 ${percent(current, check.max)}%", "ok", display = com.shanoye.uikit.VoiceDisplay.BRIEF)
+        if (check.initial != current) com.example.carlauncher.scene.ManualHabits.volume(!check.stream)
         if (!check.undoing && check.initial != null) {
             undo = Undo(check.initial, current, check.max, check.stream, SystemClock.elapsedRealtime() + 60_000L)
         }

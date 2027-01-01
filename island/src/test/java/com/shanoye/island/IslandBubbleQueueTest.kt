@@ -119,6 +119,19 @@ class IslandBubbleQueueTest {
     }
 
     @Test
+    fun staleAndOutrankedMessagesDoNotObscureCurrent() {
+        val q = IslandBubbleQueue(2)
+        q.enqueue(msg("a").copy(priority=2,createdAt=50000))
+        q.enqueue(msg("b").copy(priority=1,createdAt=50000))
+        q.enqueue(msg("spam"))
+        assertEquals(listOf("a","b"),q.snapshot().map { it.id })
+        assertTrue(q.enqueue(msg("b").copy(priority=3,createdAt=40000)))
+        assertEquals("b",q.current()?.id)
+        assertEquals("a",q.discardExpired(75000)?.id)
+        assertNull(q.discardExpired(90000))
+    }
+
+    @Test
     fun parseBubble_clampsPriority() {
         val high = IslandJson.parseBubble("""{"title":"水温偏高","message":"冷却液 106°C","priority":99}""")!!
         val normal = IslandJson.parseBubble("""{"title":"提示","message":"内容","priority":-2}""")!!

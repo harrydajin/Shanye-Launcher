@@ -38,8 +38,8 @@ android {
         applicationId = "com.shanoye.island"
         minSdk = 26
         targetSdk = 34
-        versionCode = 64
-        versionName = "1.2.61"
+        versionCode = 65
+        versionName = "1.2.62"
     }
 
     signingConfigs {

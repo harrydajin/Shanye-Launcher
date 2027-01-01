@@ -105,6 +105,8 @@ object NavPick {
     val pageLabel get() = if (items.isEmpty()) "查找地点" else
         "选择目的地 · ${page * PAGE_SIZE + 1}–${minOf(items.size, (page + 1) * PAGE_SIZE)} / ${items.size}"
     private fun emptyCue() = when (failure) {
+        GeoLookup.Failure.AUTH -> NavCue("请在云端服务中检查登录状态", "service_unavailable")
+        GeoLookup.Failure.CONFIG -> NavCue("请检查地点搜索配置", "service_unavailable")
         GeoLookup.Failure.NETWORK -> NavCue("网络连接失败，请重试", "service_unavailable")
         GeoLookup.Failure.SERVICE -> NavCue("地点服务暂不可用，请重试", "service_unavailable")
         null -> NavCue.empty
@@ -125,7 +127,15 @@ object NavPick {
         trace(request, "start chars=${query.length}")
         // 语音与点按图标一样，属于用户明确启动地图。不要被开机静默守护退回桌面。
         com.example.carlauncher.util.UserLaunch.mark()
-        if (CloudAccess.blockedMessage(app) != null) return fallback()
+        if (CloudAccess.blockedMessage(app) != null ||
+            com.example.carlauncher.net.AppEndpoints.geoBase(app).isBlank()) {
+            explainFallback("geo", "要使用山野语音选点，请在桌面「设置 → 云端服务」配置地理查询")
+            return fallback()
+        }
+        if (!android.provider.Settings.canDrawOverlays(app)) {
+            explainFallback("overlay", "要使用语音选点，请在「设置 → 常用 → 首次设置与权限」给山野桌面开启悬浮窗")
+            return fallback()
+        }
         visible = true
         loading = true
         status("查找中")
@@ -176,6 +186,14 @@ object NavPick {
                 if (request == queryId) actionNote = ""
             }
         }
+    }
+
+    private fun explainFallback(key: String, text: String) {
+        val p = app.getSharedPreferences("nav_guidance", Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        if (now - p.getLong(key,0L) in 0L until 86400000L) return
+        android.widget.Toast.makeText(app, text, android.widget.Toast.LENGTH_LONG).show()
+        p.edit().putLong(key, now).apply()
     }
 
     fun fallback() {

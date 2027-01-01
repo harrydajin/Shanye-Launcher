@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- Protected permissions below are optional on OEM system images. Ordinary installs
+         gate the corresponding operations at runtime and do not assume a grant. -->
 
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -16,7 +19,7 @@
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
     <!-- 灵动岛控制页：媒体音量 / 屏幕亮度 -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
-    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" tools:ignore="ProtectedPermissions" />
     <!-- Android 12+ 读取蓝牙连接状态/连接车机蓝牙所需的运行时权限 -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission
@@ -37,15 +40,15 @@
     <!-- 标准容器无 Root 路径所需：在部分 ROM 上本应用可能被授予平台级权限。
          普通未授权设备上系统仍会拒绝，不会因此获得额外能力；声明出来只是让
          确实获得系统授权的 ROM 上 checkSelfPermission 能返回已授予。 -->
-    <uses-permission android:name="android.permission.INTERNAL_SYSTEM_WINDOW" />
-    <uses-permission android:name="android.permission.INJECT_EVENTS" />
-    <uses-permission android:name="android.permission.CAPTURE_VIDEO_OUTPUT" />
+    <uses-permission android:name="android.permission.INTERNAL_SYSTEM_WINDOW" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.INJECT_EVENTS" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.CAPTURE_VIDEO_OUTPUT" tools:ignore="ProtectedPermissions" />
 
     <!-- 小部件宿主：第三方桌面要往自己的视图里嵌 AppWidget，必须有这条。
          正常途径是让用户在系统设置里给本应用授权；车机上有 root，改用
          appwidget grantbind 一次性授权，见 WidgetHost.grant()。
          权限声明不能省，没声明的话连 bind 这一步都进不去，grantbind 也白授。 -->
-    <uses-permission android:name="android.permission.BIND_APPWIDGET" />
+    <uses-permission android:name="android.permission.BIND_APPWIDGET" tools:ignore="ProtectedPermissions" />
 
     <!-- Android 11+ 包可见性：按包名拉起/探测各家的地图，缺一行那家就"看不见" -->
     <queries>

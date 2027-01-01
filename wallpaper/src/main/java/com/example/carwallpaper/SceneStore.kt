@@ -142,7 +142,8 @@ object SceneStore {
         if (isCloudFile(file)) cloudCategoryById(ctx, cloudIdOf(file)) else ""
 
     fun categoryForPath(ctx: Context, path: String): String = when {
-        path == MtFujiScene.PATH -> cloudCategoryById(ctx, "mtfuji")
+        path == MtFujiScene.PATH -> cloudCategoryById(ctx, "mtfuji").ifBlank { "风景" }
+        path.startsWith("/") && StudioScenes.title(File(path)) != null -> "风景"
         path.startsWith("/") -> cloudCategory(ctx, File(path))
         else -> ""
     }
@@ -174,7 +175,7 @@ object SceneStore {
     }
 
     fun localTitle(ctx: Context, file: File): String =
-        if (isCloudFile(file)) cloudTitle(ctx, file) else importedTitle(file)
+        StudioScenes.title(file) ?: if (isCloudFile(file)) cloudTitle(ctx, file) else importedTitle(file)
 
     /** 删除本地导入/云端下载的壁纸；启用壁纸时正在使用的壁纸返回 false，由界面提示先切换 */
     fun deleteLocal(ctx: Context, file: File): Boolean {

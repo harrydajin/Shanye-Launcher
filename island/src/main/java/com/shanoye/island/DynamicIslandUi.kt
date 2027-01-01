@@ -153,6 +153,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
@@ -320,7 +322,8 @@ internal fun DynamicIslandContentBody(
     var ambientMode by remember { mutableStateOf(Prefs.ambientMode(ctx)) }
     var quietNav by remember { mutableStateOf(Prefs.quietNav(ctx)) }
     var autoEdge by remember { mutableStateOf(Prefs.autoEdge(ctx)) }
-    val powerSave = ambientMode == Prefs.AMBIENT_POWER
+    val lowRam = remember(ctx) { ctx.getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice == true }
+    val powerSave = ambientMode == Prefs.AMBIENT_POWER || lowRam
     val skin = remember(state.night, glassMode, themeMode, state.themeAccent, state.themeOnAccent) {
         paletteFor(
             themeMode,
@@ -399,7 +402,9 @@ internal fun DynamicIslandContentBody(
 
     // 插件自己的偏好：点快捷操作立即生效，同时每秒跟设置页保持一致（不依赖时钟重组）
     var lyricsPref by remember { mutableStateOf(Prefs.lyrics(ctx)) }
-    val lyricsOn = nav.showLyrics(lyricsPref, Prefs.lyricsEditedAt.longValue)
+    val quietSurface = state.launcherSettings || navPick != null || WindowInsets.ime.getBottom(density) > 0
+    val lyricsOn = !quietSurface && !VoicePriority.busy(voice.phase) && !NavCollapseLogic.nearTurn(nav) &&
+        nav.showLyrics(lyricsPref, Prefs.lyricsEditedAt.longValue)
     var lyricsTransOn by remember { mutableStateOf(Prefs.lyricsTranslation(ctx)) }
     var pluginEventsOn by remember { mutableStateOf(Prefs.pluginEvents(ctx)) }
     var mutedPlugins by remember { mutableStateOf(Prefs.mutedPlugins(ctx)) }
@@ -648,7 +653,9 @@ internal fun DynamicIslandContentBody(
     }
 
     val nearTurn = NavCollapseLogic.nearTurn(nav)
-    val protectedPriority by rememberUpdatedState(VoicePriority.threshold(nearTurn, voice.phase))
+    val protectedPriority by rememberUpdatedState(
+        maxOf(if (quietSurface) 80 else 0, VoicePriority.threshold(nearTurn, voice.phase))
+    )
     fun allowed(a: IslandActivity): Boolean = activityPriority(a) >= protectedPriority
     fun popNextActivity() {
         val now = System.currentTimeMillis()
@@ -851,7 +858,9 @@ internal fun DynamicIslandContentBody(
 
     LaunchedEffect(bubbles) {
         bubbles.collect { msg ->
-            val becameHead = bubbleQueue.enqueue(msg)
+            val previous = bubbleQueue.current()
+            bubbleQueue.discardExpired(System.currentTimeMillis())
+            val becameHead = bubbleQueue.enqueue(msg) || previous !== bubbleQueue.current()
             bubbleWaiting = bubbleQueue.waitingCount()
             if (becameHead) applyBubbleHead(bubbleQueue.current())
         }
@@ -859,10 +868,15 @@ internal fun DynamicIslandContentBody(
 
     // 临近路口和语音交互期间延后普通通知，同时暂停倒计时和提示音。
     val deferBubble = (bubbleCurrent?.priority ?: 0) < 3 &&
-        (protectedPriority > 0 || sidePick)
+        (protectedPriority > 0 || quietSurface)
     LaunchedEffect(bubbleCurrent?.id, bubbleGen, expanded, screenOn, deferBubble) {
         val b = bubbleCurrent ?: return@LaunchedEffect
-        if (deferBubble || expanded || !screenOn) return@LaunchedEffect
+        if (!screenOn) return@LaunchedEffect
+        if (bubbleQueue.discardExpired(System.currentTimeMillis()) !== b) {
+            applyBubbleHead(bubbleQueue.current())
+            return@LaunchedEffect
+        }
+        if (deferBubble || expanded) return@LaunchedEffect
         val id = b.id
         val gen = bubbleGen
         val start = SystemClock.uptimeMillis()
@@ -880,7 +894,8 @@ internal fun DynamicIslandContentBody(
         }
     }
 
-    val bubbleVisible = bubbleCurrent != null && !expanded && screenOn && !deferBubble
+    val bubbleVisible = bubbleCurrent != null && !expanded && screenOn && !deferBubble &&
+        bubbleCurrent?.let { System.currentTimeMillis() - it.createdAt <= maxOf(30_000L,it.durationMs * 2) } == true
     val bubbleRect = if (bubbleVisible) bubbleBounds else null
 
     // 气泡真正出现在屏幕上时播放提示音；隐藏在展开面板/息屏期间不响，恢复显示后再响

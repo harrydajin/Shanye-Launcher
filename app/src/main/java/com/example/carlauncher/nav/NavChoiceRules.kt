@@ -13,6 +13,7 @@ internal object NavChoiceRules {
     private val search = Regex("""(?:不对|改成|帮我|重新|再|换成)*(?:导航到|导航去|带我去|搜一下|搜索|查一下|搜|我要去|想去|改去)(.+)""")
     private val correction = Regex("""^(?:(?:不是)?第?[一二两三四五1-5]个(?:不对|错了|是|换成|改成)|(?:先)?(?:等一下|等等|别出发|不要出发)(?:我想)?(?:换成|换|选|改成)|不对换成)(.+)$""")
     private val newPlace = Regex("(?:不对|说错了|我说错了|不是这个)(?:我要去的是|我说的是|改成|换成|是|去)(.{2,50})")
+    private val nearest = Regex("(?:算了|不对|不是这个|我说的是|还是|那就|请|帮我|换成|改成|换到|换|选|选择|去){0,4}(?:离我|距离我|距离)?最近(?:的)?(?:那个|那家|一个|一家)?(?:吧|好了)?")
     private val local = Regex("""^(?:这页|本页|这一页)(?:的)?(.+)$""")
     fun stopGuidance(text: String, active: Boolean): Boolean {
         val command = Words.clean(text)
@@ -24,6 +25,12 @@ internal object NavChoiceRules {
         val input = Words.clean(raw)
         fun pick(i: Int) = if (i in places.indices) Choice(Action.SELECT, i) else Choice(Action.UNKNOWN)
         fun confirmed(action: Action) = Choice(if (confirming) action else Action.UNKNOWN)
+        val corrected = correction.matchEntire(input)?.groupValues?.get(1)
+        if (nearest.matches(corrected ?: input)) {
+            if (places.isEmpty() || places.any { it.distance < 0 }) return Choice(Action.NO_FIX)
+            val min = places.minOf { it.distance }
+            return pick(places.indices.singleOrNull { places[it].distance == min } ?: -1)
+        }
         if (input in Words.cancel || input in setOf("取消选点", "关闭预览", "取消预览", "取消路线预览", "退出选点") || NavCommands.stop(input)) return Choice(Action.CANCEL)
         if (com.example.carlauncher.voice.VoiceIntentRules.explicitHome(input)) return Choice(Action.REPLACE)
         if (com.example.carlauncher.voice.VoiceShortcuts.action(input) in setOf("show_apps", "open_music"))
@@ -65,7 +72,6 @@ internal object NavChoiceRules {
         if (input in Words.next || input in Words.prev) {
             return pick(focus + if (input in Words.next) 1 else -1)
         }
-        val corrected = correction.matchEntire(input)?.groupValues?.get(1)
         val t = corrected ?: input
         if (t in listOf("暂停","暂停计时","暂停倒计时","停止倒计时","取消倒计时","取消自动确认","先暂停","停一下","我先想想","等会儿","稍等","等会","等一会","不要确认","别确认") ||
             t.contains("等等") || t.contains("等一下") || t.contains("别出发") || t.contains("不要出发") ||
@@ -82,11 +88,6 @@ internal object NavChoiceRules {
         if (t in listOf("上一批","上一页","前面几个")) return Choice(Action.PREVIOUS)
         if (t in listOf("再说一遍","帮我读一下","重复","有哪些","读一下","再说一次","再读一遍","读出选项","读出候选","读一遍","念一遍","念一下","读给我听","读一下选项","都有哪些")) return Choice(Action.REPEAT)
         if (t in listOf("最后一个","选最后一个","最后那个","最后一个吧")) return pick(places.lastIndex)
-        if (t in listOf("最近","最近的","最近那个","离我最近的","最近的那个","选最近的","去最近的","选最近的那个")) {
-            if (places.isEmpty() || places.any { it.distance < 0 }) return Choice(Action.NO_FIX)
-            val min = places.minOf { it.distance }
-            return pick(places.indices.singleOrNull { places[it].distance == min } ?: -1)
-        }
         ordinalIndex(t)?.let { return pick(it) }
         search.matchEntire(t)?.let { return Choice(Action.SEARCH, query = it.groupValues[1]) }
         if (t.startsWith("不") || t.startsWith("别") || t.startsWith("第")) return Choice(Action.UNKNOWN)

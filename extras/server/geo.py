@@ -397,6 +397,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": False, "err": "unauthorized"}, 401)
         qs = urllib.parse.parse_qs(u.query)
         q = (qs.get("q") or [""])[0].strip()
+        if not q and qs.get("probe") == ["1"]:
+            # Do not submit a dummy POI, location or IP lookup to the provider.
+            return self._json({"ok": bool(KEY), "configured": bool(KEY),
+                               "error_code": "" if KEY else "unconfigured"})
         if not q:
             self._json({"ok": False, "err": "empty"})
             return

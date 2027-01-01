@@ -26,8 +26,42 @@ internal object UpdateSchedule {
     fun due(now: Long, last: Long, success: Boolean) =
         last == 0L || now < last || now - last >= (if (success) 24 else 1) * HOUR
 
+    fun identity(name: String, code: Long) = if (code > 0) "$name#$code" else name
+    fun newer(value: String, local: String, code: Long): Boolean =
+        value.substringAfter('#',"").toLongOrNull()?.let { it > code }
+            ?: CommunityReleases.newer(value,local)
+
     fun fresh(items: Map<String, String>, previous: (String) -> String) =
         items.filter { (id, version) -> version.isNotBlank() && version != previous(id) }
+}
+
+private var unreadRevision by mutableIntStateOf(0)
+
+@Composable
+internal fun unreadUpdates(desktop: Boolean): Boolean {
+    val ctx = LocalContext.current
+    return remember(unreadRevision, desktop) {
+        val p = settings(ctx)
+        val ids = if (desktop) listOf("app") else ToolInstaller.tools.map { it.id }
+        ids.any { id ->
+            val version = p.getString("unread_$id", null) ?: return@any false
+            val pkg = ToolInstaller.tool(id)?.pkg ?: ctx.packageName
+            val code = ToolInstaller.installedCode(ctx,pkg)
+            code > 0 && UpdateSchedule.newer(version,ToolInstaller.installedName(ctx,pkg),code)
+        }
+    }
+}
+
+@Composable
+internal fun ViewedUpdates(desktop: Boolean) {
+    val ctx = LocalContext.current
+    LaunchedEffect(desktop) {
+        val editor = settings(ctx).edit()
+        if (desktop) editor.remove("unread_app")
+        else ToolInstaller.tools.forEach { editor.remove("unread_" + it.id) }
+        editor.apply()
+        unreadRevision++
+    }
 }
 
 private fun settings(ctx: Context) = ctx.getSharedPreferences("update_hints", Context.MODE_PRIVATE)
@@ -56,10 +90,12 @@ internal fun UpdateHint(active: Boolean, modifier: Modifier) {
         "obdbridge" to "车况桥", "wallpaper" to "壁纸")
     fun available() = !SceneSensors.movingNow() && !NavStateRepo.state.value.active &&
         (ctx as? MainActivity)?.hasWindowFocus() != false
-    fun mark() {
+    fun mark(read: Boolean = true) {
         val edit = prefs.edit()
         news.forEach { (key,value) -> edit.putString("seen_$key",value) }
+        if (read) news.keys.forEach { edit.remove("unread_$it") }
         edit.apply()
+        unreadRevision++
         news = emptyMap()
     }
     LaunchedEffect(ctx) {
@@ -82,19 +118,27 @@ internal fun UpdateHint(active: Boolean, modifier: Modifier) {
                 Updater.check(ctx,catalog)
                 val launcher = Updater.state.value
                 var complete = launcher.remote != null
-                if (launcher.hasUpdate) items["app"] = launcher.remote?.versionName.orEmpty()
+                if (launcher.hasUpdate) launcher.remote?.let {
+                    items["app"] = UpdateSchedule.identity(it.versionName,it.versionCode.toLong())
+                }
                 for (tool in ToolInstaller.tools) {
                     if (!ToolInstaller.isInstalled(ctx,tool.pkg) || ToolInstaller.otherSigner(ctx,tool)) continue
                     ToolInstaller.check(ctx,tool,catalog)
                     val current = ToolInstaller.state[tool.id]
                     val info = current?.remote
                     if (info == null) complete = false
-                    else if (info.isNewer(current.localCode,current.localName)) items[tool.id] = info.versionName
+                    else if (info.isNewer(current.localCode,current.localName)) items[tool.id] = UpdateSchedule.identity(info.versionName,info.versionCode.toLong())
                 }
                 if (epoch == AppEndpoints.authEpoch && base == AppEndpoints.toolsBase(ctx) &&
                     source == AppEndpoints.updateManifestUrl(ctx)) {
                     prefs.edit().putBoolean("success",complete).apply()
                     val fresh = UpdateSchedule.fresh(items) { prefs.getString("seen_$it","").orEmpty() }
+                    val badges = prefs.edit()
+                    fresh.forEach { (id,value) -> if (value != prefs.getString("noticed_$id",null)) {
+                        badges.putString("unread_$id",value).putString("noticed_$id",value)
+                    } }
+                    badges.apply()
+                    unreadRevision++
                     prefs.edit().putString("pending",fresh.entries.joinToString(",") { it.key + "=" + it.value }).apply()
                 }
             }
@@ -104,12 +148,13 @@ internal fun UpdateHint(active: Boolean, modifier: Modifier) {
                     val value = it.substringAfter('=',"")
                     val local = if (key == "app") Updater.localVersionName(ctx)
                         else ToolInstaller.tools.find { it.id == key }?.let { tool -> ToolInstaller.installedName(ctx,tool.pkg) }
-                    if (local.isNullOrBlank() || !CommunityReleases.newer(value,local) ||
+                    val pkg = ToolInstaller.tool(key)?.pkg ?: ctx.packageName
+                    if (local.isNullOrBlank() || !UpdateSchedule.newer(value,local,ToolInstaller.installedCode(ctx,pkg)) ||
                         prefs.getString("seen_$key","") == value) null else key to value
                 }.toMap()
                 if (news.isNotEmpty()) {
                     delay(14000)
-                    if (news.isNotEmpty()) mark()
+                    if (news.isNotEmpty()) mark(false)
                 }
             }
             delay(60000)
@@ -120,7 +165,7 @@ internal fun UpdateHint(active: Boolean, modifier: Modifier) {
         .background(t.surface,RoundedCornerShape(18.dp)).padding(horizontal=16.dp,vertical=6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(if (ask) "要提醒你更新吗？每天向云端或 GitHub 检查版本，不自动下载。"
-            else "有新版本  " + news.entries.joinToString("  ") { names[it.key].orEmpty() + " " + it.value },
+            else "有新版本  " + news.entries.joinToString("  ") { names[it.key].orEmpty() + " " + it.value.substringBefore('#') },
             Modifier.weight(1f),color=t.textPrimary,fontSize=14.sp)
         TextButton(onClick={
             if (ask) { prefs.edit().putBoolean("enabled",false).apply(); ask=false } else mark()
@@ -129,7 +174,7 @@ internal fun UpdateHint(active: Boolean, modifier: Modifier) {
             if (ask) { prefs.edit().putBoolean("enabled",true).apply(); ask=false }
             else {
                 val app = "app" in news
-                mark()
+                mark(false)
                 ctx.startActivity(Intent(ctx, MainActivity::class.java).putExtra("page","settings")
                     .putExtra("tab",if (app) 6 else 5).putExtra("sub",if (app) 2 else 0)
                     .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP))

@@ -69,7 +69,16 @@ object VideoWallpaper {
 
                 // 取 1 秒处画面，避开部分视频开头的黑帧/淡入
                 val oneSec = 1_000_000L
-                mmr.getScaledFrameAtTime(
+                if (android.os.Build.VERSION.SDK_INT < 27) {
+                    if (dispW.toLong() * dispH > 4096L * 2304L) return@runCatching null
+                    val frame = mmr.getFrameAtTime(oneSec, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                        ?: mmr.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    frame?.let { original ->
+                        val thumb = android.graphics.Bitmap.createScaledBitmap(original, targetW, targetH, true)
+                        if (thumb !== original) original.recycle()
+                        thumb
+                    }
+                } else mmr.getScaledFrameAtTime(
                     oneSec, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, targetW, targetH
                 ) ?: mmr.getScaledFrameAtTime(
                     0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, targetW, targetH

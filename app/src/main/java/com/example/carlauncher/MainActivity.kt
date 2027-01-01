@@ -351,9 +351,9 @@ class MainActivity : ComponentActivity() {
         }
         homeKeyRx = rx
         runCatching {
-            registerReceiver(
-                rx,
-                android.content.IntentFilter(android.content.Intent.ACTION_CLOSE_SYSTEM_DIALOGS)
+            androidx.core.content.ContextCompat.registerReceiver(this, rx,
+                android.content.IntentFilter(android.content.Intent.ACTION_CLOSE_SYSTEM_DIALOGS),
+                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
             )
         }
     }
@@ -569,6 +569,11 @@ class MainActivity : ComponentActivity() {
                             CarRootV2(pageState = currentPage)
                             // 自己画的轻提示：压在桌面最上层，2 秒后自己淡出
                             HomeHintLayer(homeHint)
+                            if (foreground.value && currentPage.value == Page.HOME &&
+                                !rootNoticeVisible.value && !serviceOnboardingVisible.value) {
+                                com.example.carlauncher.ui.NextMapHint(this@MainActivity,
+                                    Modifier.align(androidx.compose.ui.Alignment.BottomCenter))
+                            }
                             com.example.carlauncher.ui.UpdateHint(
                                 foreground.value && currentPage.value == Page.HOME &&
                                     !rootNoticeVisible.value && !serviceOnboardingVisible.value &&
@@ -805,6 +810,8 @@ class MainActivity : ComponentActivity() {
 
     /** 取一个最近已知位置存进 ThemePrefs，让日出日落算得出来 */
     private fun captureThemeLocation() {
+        if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
+            checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         runCatching {
             val lm = getSystemService(android.location.LocationManager::class.java) ?: return
             val probes = listOf(

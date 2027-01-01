@@ -75,10 +75,12 @@ internal object RoutineModel {
     }
 
     fun matches(data: Collection<BoardDay>, today: LocalDate): List<RoutineMatch> =
+        progress(data, today).filter { it.days >= 3 && it.days * 4 >= it.total * 3 }
+
+    fun progress(data: Collection<BoardDay>, today: LocalDate): List<RoutineMatch> =
         recent(data, today).groupBy { it.time }.mapNotNull { (time, rows) ->
             val best = rows.filter { it.target.isNotEmpty() }.groupingBy { it.target }.eachCount()
                 .maxByOrNull { it.value } ?: return@mapNotNull null
-            if (best.value < 3 || best.value * 4 < rows.size * 3) return@mapNotNull null
             RoutineMatch(BoardRoutine(time, best.key), best.value, rows.size)
         }.sortedByDescending { it.days }
 

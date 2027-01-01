@@ -13,6 +13,14 @@ class BoardRoutineTest {
     private fun matches(vararg days: BoardDay) = RoutineModel.matches(days.toList(), end)
     private val work = BoardRoutine(SceneTime(SceneDays.WEEK, 360, 540), map)
 
+    @Test fun progressCountsDistinctDaysWithoutSuggestingEarly() {
+        val rows = listOf(day(0), day(0), day(1), day(2, ""))
+        assertEquals(RoutineMatch(work, 2, 3), RoutineModel.progress(rows, end).single())
+        assertTrue(RoutineModel.matches(rows, end).isEmpty())
+        assertEquals(RoutineMatch(work, 3, 4), RoutineModel.matches(rows + day(3), end).single())
+        assertTrue(RoutineModel.progress(listOf(day(0, "")), end).isEmpty())
+    }
+
     @Test fun onlyFirstDeliberateActionWithinThreeMinutes() {
         val window = BoardingWindow()
         val d = day(0, "")

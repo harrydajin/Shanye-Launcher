@@ -4,7 +4,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
@@ -189,14 +188,11 @@ object AmapStatus {
             }
         }
         val filter = IntentFilter(ACTION_SEND)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            runCatching { app.registerReceiver(r, filter, Context.RECEIVER_EXPORTED) }
-                .onFailure { runCatching { app.registerReceiver(r, filter) } }
-        } else {
-            // Android 12 及以下没有 RECEIVER_EXPORTED 常量，三参重载的 flags 语义不同，
-            // 直接用两参重载：动态接收器默认导出，高德与调试广播都能送达
-            runCatching { app.registerReceiver(r, filter) }
-        }
+        // Amap runs under its own UID. Older systems use the compatible two-argument call.
+        runCatching {
+            androidx.core.content.ContextCompat.registerReceiver(app, r, filter,
+                androidx.core.content.ContextCompat.RECEIVER_EXPORTED)
+        }.onFailure { return }
         receiver = r
 
         syncDefaultSource(app)

@@ -77,7 +77,7 @@ internal fun SceneAccessGuide() {
             if (IslandBridge.isIslandAlive()) "已连接" else "检查权限", IslandBridge.isIslandAlive()) {
             settings(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,"com.shanoye.island")
         }
-        Text("在「山野工具」安装所需应用。语音建规则需要麦克风和语音悬浮窗。车况桥扫描需要附近设备，旧系统需位置权限。行驶和停车联动要有实时数据。壁纸切换需开启幻灯片。",
+        Text("在「山野工具」安装所需应用。麦克风请授权给山野语音。导航选点和备用语音面板需要山野桌面的悬浮窗权限。车况桥扫描需要附近设备，旧系统需位置权限。行驶和停车联动要有实时数据。壁纸切换需开启幻灯片。",
             color=t.textSecondary,fontSize=14.sp,lineHeight=21.sp,modifier=Modifier.padding(12.dp))
     }
 }

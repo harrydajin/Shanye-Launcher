@@ -272,8 +272,14 @@ object WallpaperSeed {
         fromBitmap(bmp)
     }.getOrNull()
 
+    @android.annotation.SuppressLint("MissingPermission") // API 26–32 only, with READ_EXTERNAL_STORAGE.
     private fun systemWallpaperBitmap(ctx: Context): Bitmap? = runCatching {
-        val d = WallpaperManager.getInstance(ctx.applicationContext).drawable
+        // Do not request broad file access just to sample a theme color.
+        if (android.os.Build.VERSION.SDK_INT >= 33 ||
+            ctx.checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            return@runCatching null
+        val d = try { WallpaperManager.getInstance(ctx.applicationContext).drawable }
+            catch (_: SecurityException) { return@runCatching null }
             ?: return@runCatching null
         val bmp = Bitmap.createBitmap(SAMPLE_W, SAMPLE_H, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)

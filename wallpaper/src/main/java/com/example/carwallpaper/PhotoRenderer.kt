@@ -16,6 +16,8 @@ internal class PhotoRenderer {
     private var position = 0
     private var scale = 0
     private var sampler = 0
+    private var phase = -1
+    private var landscape = false
     val ready get() = texture != 0
     private val quad = ByteBuffer.allocateDirect(8 * 4).order(ByteOrder.nativeOrder())
         .asFloatBuffer().apply { put(floatArrayOf(-1f,-1f, 1f,-1f, -1f,1f, 1f,1f)); rewind() }
@@ -40,6 +42,7 @@ internal class PhotoRenderer {
             if (ready) GL.glDeleteTextures(1, intArrayOf(texture), 0)
             texture = ids[0]
             ids[0] = 0
+            landscape = StudioScenes.title(file) != null
             aspect = bitmap.width.toFloat() / bitmap.height
         } finally {
             GL.glBindTexture(GL.GL_TEXTURE_2D, 0)
@@ -72,7 +75,19 @@ internal class PhotoRenderer {
                 precision mediump float;
                 uniform sampler2D imageTex;
                 varying vec2 uv;
-                void main() { gl_FragColor = vec4(texture2D(imageTex, uv).rgb, 1.0); }
+                uniform float phase;
+                void main() {
+                    vec3 col = texture2D(imageTex,uv).rgb;
+                    if (phase >= 0.0 && uv.y > 0.616) {
+                        // Interference of two slow trains of capillary waves in reflected light.
+                        float d = uv.y - 0.616;
+                        float wave = 0.5 + 0.25*sin(uv.y*360.0 + uv.x*34.0 - phase*3.0)
+                                         + 0.25*sin(uv.y*243.0 - uv.x*18.0 - phase*2.0);
+                        float bright = smoothstep(0.42,0.93,max(col.r,col.g));
+                        col *= 1.0 + (wave - 0.56)*bright*smoothstep(0.0,0.026,d)*0.38;
+                    }
+                    gl_FragColor = vec4(col,1.0);
+                }
             """)
             GL.glLinkProgram(candidate)
             val ok = IntArray(1)
@@ -81,6 +96,7 @@ internal class PhotoRenderer {
             position = GL.glGetAttribLocation(candidate, "aPos")
             scale = GL.glGetUniformLocation(candidate, "crop")
             sampler = GL.glGetUniformLocation(candidate, "imageTex")
+            phase = GL.glGetUniformLocation(candidate, "phase")
             program = candidate
         } finally { if (program == 0) GL.glDeleteProgram(candidate) }
     }
@@ -96,6 +112,7 @@ internal class PhotoRenderer {
         GL.glActiveTexture(GL.GL_TEXTURE0)
         GL.glBindTexture(GL.GL_TEXTURE_2D, texture)
         GL.glUniform1i(sampler, 0)
+        GL.glUniform1f(phase, if (landscape) (android.os.SystemClock.uptimeMillis() % 18000L) * (6.2831853f / 18000f) else -1f)
         GL.glUniform2f(scale, minOf(1f, ratio), minOf(1f, 1f / ratio))
         GL.glEnableVertexAttribArray(position)
         GL.glVertexAttribPointer(position, 2, GL.GL_FLOAT, false, 0, quad)

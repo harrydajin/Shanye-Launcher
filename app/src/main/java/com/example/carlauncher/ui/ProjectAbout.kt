@@ -40,8 +40,8 @@ private val projectLinks = listOf(
 )
 
 @Composable
-internal fun ProjectAbout(version: String) {
-    var index by rememberSaveable { mutableIntStateOf(0) }
+internal fun ProjectAbout(version: String, initial: Int = 0) {
+    var index by rememberSaveable { mutableIntStateOf(initial) }
     val link = projectLinks[index]
     val t = LocalTokens.current
     val context = LocalContext.current

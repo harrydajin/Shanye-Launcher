@@ -38,9 +38,19 @@ class RoutePreviewTests(unittest.TestCase):
         self.assertEqual("no-store", r.getheader("Cache-Control"))
         return r.status, json.loads(r.read())
 
+    def test_config_probe_is_authorized_and_does_not_query_provider(self):
+        with patch.object(geo, "_amap_get") as provider:
+            for key in ("", "demo"):
+                with patch.object(geo, "KEY", key):
+                    code, result = self.lookup("?probe=1")
+                    self.assertEqual(200, code)
+                    self.assertIs(result["configured"], bool(key))
+                    self.assertNotIn("demo", str(result))
+            provider.assert_not_called()
+
     def test_lookup_requires_login_before_query_or_provider(self):
         with patch.dict(geo.os.environ, {"GEO_AUTH_AT_GATEWAY": "0"}), patch.object(geo, "_amap_get") as provider:
-            for suffix in ("", "?q=example", "?q=example&n=3"):
+            for suffix in ("", "?probe=1", "?q=example", "?q=example&n=3"):
                 self.assertEqual(401, self.lookup(suffix)[0])
             self.assertEqual(404, self.lookup("other")[0])
             provider.assert_not_called()

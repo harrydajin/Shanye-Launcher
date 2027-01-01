@@ -102,6 +102,8 @@ internal object VoiceContext {
     fun compare(ctx: Context, query: DistanceQuery, current: () -> Boolean): Pair<String,List<String>> {
         fun unknown(s: String) = s to emptyList<String>()
         if (query.names.isEmpty()) return unknown("你想问哪个地点的距离？")
+        if (ctx.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
+            ctx.checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) return unknown("请先授权定位，才能比较距离。")
         val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as LocationManager
         val fix = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
             .mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }
