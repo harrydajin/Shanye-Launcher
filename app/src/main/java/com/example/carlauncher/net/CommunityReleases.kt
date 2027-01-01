@@ -9,6 +9,7 @@ import javax.net.ssl.HttpsURLConnection
 internal object CommunityReleases {
     private const val REPOSITORY = "/harrydajin/Shanye-Launcher"
     private const val ROOT = "$REPOSITORY/releases/"
+    const val WEBSITE = "https://harrydajin.github.io/Shanye-Launcher/"
     const val PROJECT = "https://github.com$REPOSITORY"
     const val PAGE = "$PROJECT/releases/latest"
     const val ISSUES = "$PROJECT/issues"

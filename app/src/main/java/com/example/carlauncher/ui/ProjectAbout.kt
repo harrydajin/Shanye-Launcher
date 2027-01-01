@@ -1,14 +1,17 @@
 package com.example.carlauncher.ui
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -29,20 +32,19 @@ import com.example.carlauncher.R
 import com.example.carlauncher.net.CommunityReleases
 import com.example.carlauncher.theme.LocalTokens
 
-private data class ProjectLink(val label: String, val url: String, val qr: Int)
+// 静态二维码只包含公开地址，切换标签无需联网。
+internal enum class ProjectLink(val label: String, val url: String, val qr: Int) {
+    WEBSITE("山野官网", CommunityReleases.WEBSITE, R.drawable.project_website_qr),
+    RELEASE("版本下载", CommunityReleases.PAGE, R.drawable.project_release_qr),
+    PROJECT("GitHub", CommunityReleases.PROJECT, R.drawable.project_home_qr),
+    ISSUES("问题反馈", CommunityReleases.ISSUES, R.drawable.project_issues_qr),
+    LICENSE("开源许可", CommunityReleases.LICENSE, R.drawable.project_license_qr),
+}
 
-// 静态二维码只包含公开地址。打开本机信息或切换目标均无需联网。
-private val projectLinks = listOf(
-    ProjectLink("项目主页", CommunityReleases.PROJECT, R.drawable.project_home_qr),
-    ProjectLink("版本下载", CommunityReleases.PAGE, R.drawable.project_release_qr),
-    ProjectLink("问题反馈", CommunityReleases.ISSUES, R.drawable.project_issues_qr),
-    ProjectLink("开源许可", CommunityReleases.LICENSE, R.drawable.project_license_qr),
-)
-
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ProjectAbout(version: String, initial: Int = 0) {
-    var index by rememberSaveable { mutableIntStateOf(initial) }
-    val link = projectLinks[index]
+internal fun ProjectAbout(version: String, initial: ProjectLink = ProjectLink.WEBSITE) {
+    var link by rememberSaveable(initial) { mutableStateOf(initial) }
     val t = LocalTokens.current
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -50,18 +52,34 @@ internal fun ProjectAbout(version: String, initial: Int = 0) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val compact = maxWidth < 520.dp
             val details: @Composable () -> Unit = {
-                Text("山野桌面  $version", fontSize = 21.sp, fontWeight = FontWeight.SemiBold,
-                    color = t.textPrimary)
-                Spacer(Modifier.height(10.dp))
-                Row(Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    projectLinks.forEachIndexed { i, entry ->
-                        val selected = i == index
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("山野桌面  $version", fontSize = 21.sp, fontWeight = FontWeight.SemiBold,
+                        color = t.textPrimary, modifier = Modifier.weight(1f))
+                    TextButton(onClick = {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link.url))
+                            .addCategory(Intent.CATEGORY_BROWSABLE)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        try {
+                            context.startActivity(intent)
+                        } catch (_: ActivityNotFoundException) {
+                            Toast.makeText(context, "未找到浏览器，请用手机扫码或点网址复制", Toast.LENGTH_LONG).show()
+                        } catch (_: SecurityException) {
+                            Toast.makeText(context, "系统限制打开链接，请用手机扫码或点网址复制", Toast.LENGTH_LONG).show()
+                        }
+                    }) {
+                        Text(if (link == ProjectLink.WEBSITE) "打开官网" else "打开链接", color = t.accent)
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ProjectLink.entries.forEach { entry ->
+                        val selected = entry == link
                         Text(entry.label, fontSize = 14.sp, fontWeight = FontWeight.Medium,
                             color = if (selected) t.onAccent else t.textSecondary,
                             modifier = Modifier.clip(RoundedCornerShape(12.dp))
                                 .background(if (selected) t.accent else t.textSecondary.copy(alpha = .08f))
-                                .clickable(role = Role.Tab) { index = i }
+                                .selectable(selected = selected, role = Role.Tab) { link = entry }
                                 .padding(horizontal = 13.dp, vertical = 11.dp))
                     }
                 }

@@ -109,8 +109,8 @@ internal fun SetupGuide(navigate: (Int,Int) -> Unit) {
         InfoLine("车况桥蓝牙 LE",if (check.ble) "系统声明支持，仍需适配器和扫描权限" else "系统未声明 BLE 支持")
         SettingRow("设备适配与诊断","检查分屏、后台管理和系统权限。基础桌面无需 Root。",
             "查看",false) { navigate(6,1) }
-        SettingRow("安装与帮助","工具页可扫码下载，也可用 U 盘安装。项目主页提供使用指南和问题反馈。",
-            "项目主页",false) { navigate(6,0) }
+        SettingRow("安装与帮助","在山野官网查看桌面预览和下载入口，也可以用手机扫码打开。",
+            "山野官网",false) { navigate(6,0) }
     }
 }
 
@@ -139,7 +139,7 @@ internal fun DownloadHelp() {
     SettingRow("手机扫码下载", "车机网络不通时，可用手机或电脑下载后通过 U 盘安装。本机可用 ${remaining} MB。",
         if(open) "收起" else "显示二维码", false) { open = !open }
     if (open) {
-        ProjectAbout(com.example.carlauncher.BuildConfig.VERSION_NAME, 1)
+        ProjectAbout(com.example.carlauncher.BuildConfig.VERSION_NAME, initial = ProjectLink.RELEASE)
         Text("语音只装一个包。工具页自动选择架构，手动下载不确定时选 universal。已含离线模型，首次使用预留约 600 MB。",
             color=LocalTokens.current.textSecondary,fontSize=14.sp, modifier=Modifier.padding(10.dp))
     }

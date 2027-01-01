@@ -13,6 +13,14 @@ class SettingsIndexTest {
         assertEquals(1, SettingsIndex.find("导航卡片").first().sub)
     }
 
+    @Test fun websiteAndProjectSearchOpenDeviceInfo() {
+        for (query in listOf("官网", "山野官网", "官方网站", "网址", "GitHub", "项目主页")) {
+            val result = SettingsIndex.find(query).first()
+            assertEquals(query, 6, result.tab)
+            assertEquals(query, 0, result.sub)
+        }
+    }
+
     @Test fun commonShortcutsAndSearchTargets() {
         assertEquals(8, SettingsIndex.find("").size)
         assertTrue(SettingsIndex.find("   语音   识别 ").any { it.tab == 4 && it.sub == 1 })
