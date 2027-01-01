@@ -44,7 +44,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
@@ -79,6 +78,7 @@ import com.example.carlauncher.ui.components.glyphPainter
 import com.example.carlauncher.theme.LocalTokens
 import com.example.carlauncher.theme.topBarBrush
 import com.example.carlauncher.theme.dayNight
+import com.example.carlauncher.theme.LocalNightFade
 import com.example.carlauncher.theme.ThemeMode
 import com.example.carlauncher.theme.ThemePrefs
 import com.example.carlauncher.theme.ThemeSignal
@@ -141,6 +141,14 @@ private fun weatherGlyph(code: Int?) = when (code ?: -1) {
     else -> R.drawable.ic_cloud
 }
 
+/** 明确设置的不透明度不受昼夜过渡影响。只有跟随主题时才用主题增益。 */
+internal fun statusBackgroundAlpha(requested: Float, theme: Float, boost: Float, night: Float): Float {
+    if (requested >= 0f) return requested.coerceAtMost(1f)
+    if (theme <= 0f) return 0f
+    val light = (theme + boost).coerceIn(0f, .92f)
+    return light + (theme.coerceAtMost(1f) - light) * night.coerceIn(0f, 1f)
+}
+
 /**
  * 状态栏：左侧时间，右侧 WiFi / 蓝牙 / SIM / 日夜切换。
  *
@@ -157,7 +165,7 @@ private fun weatherGlyph(code: Int?) = when (code ?: -1) {
 fun StatusBar(
     modifier: Modifier = Modifier,
     onWallpaper: Boolean = false,
-    /** 顶栏底色不透明度：0 = 全透，1 = 纯黑。设置里可调；-1 = 用主题给的值 */
+    /** 顶栏底色不透明度：0 = 全透，1 = 纯色。设置里可调；-1 = 用主题给的值 */
     barAlpha: Float = -1f,
     /** 点 U 盘图标去哪儿。给了就跳音乐页（插盘就该能直接听），没给退回系统存储页 */
     onUsbClick: (() -> Unit)? = null,
@@ -211,11 +219,7 @@ fun StatusBar(
         }
     }
 
-    val userAlpha = if (barAlpha >= 0f) barAlpha else ch.topAlpha
-    val barA = dayNight(
-        (userAlpha + ch.topLightBoost).coerceIn(0f, 0.92f),
-        userAlpha.coerceIn(0f, 1f)
-    )
+    val barA = statusBackgroundAlpha(barAlpha, ch.topAlpha, ch.topLightBoost, LocalNightFade.current)
 
     val transparent = onWallpaper && barA < .42f
     val defaultInk = dayNight(t.textPrimary, Color.White)
@@ -334,31 +338,11 @@ fun StatusBar(
                 vertical = if (ch.topFloating) ch.topInsetTop else 0.dp
             )
             .height(ch.topHeight)
-            // 顶栏要不要底板，交给主题决定（看 topAlpha）：
-            //   山野：topAlpha = 0 —— 不铺底，时间直接压在天色上，整屏只有底栏一条底；
-            //   极光：topAlpha = 0.32 + 圆角 + 两侧留白 —— 浮起的胶囊条，这里照旧铺。
-            // 所以这里不能一刀切，只按令牌走。
+            // 只铺一层设置指定的底色。亮暗壁纸通过上面的左右前景取色适配。
             .then(
-                if (barA > 0.001f) {
-                    Modifier
-                        .clip(RoundedCornerShape(ch.topCorner))
-                        .background(t.topBarBrush(barA))
-                } else {
-                    // 顶栏全透时不再铺日间白色薄雾，直接压在壁纸上
-                    Modifier
-                }
+                if (barA > 0f) Modifier.clip(RoundedCornerShape(ch.topCorner)).background(t.topBarBrush(barA))
+                else Modifier
             )
-            .then(if (transparent) {
-                val protection = remember(leftInk,rightInk) {
-                    fun edge(ink: Color) = if (ink.red > .5f) Color.Black.copy(alpha=.27f) else Color.White.copy(alpha=.28f)
-                    androidx.compose.ui.graphics.Brush.horizontalGradient(
-                        0f to edge(leftInk), .17f to edge(leftInk).copy(alpha=.15f),
-                        .35f to Color.Transparent, .65f to Color.Transparent,
-                        .83f to edge(rightInk).copy(alpha=.15f), 1f to edge(rightInk)
-                    )
-                }
-                Modifier.clip(RoundedCornerShape(ch.topCorner)).background(protection)
-            } else Modifier)
             .padding(horizontal = ch.topPaddingH),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
