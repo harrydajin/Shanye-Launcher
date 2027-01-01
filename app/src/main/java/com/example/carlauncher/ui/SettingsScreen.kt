@@ -1869,7 +1869,7 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                         icon = com.example.carlauncher.R.drawable.tool_voice,
                         title = "语音助手",
                         installedHint = "点应用图标启动待命，点顶栏麦克风进入设置",
-                        missingHint = "自带离线模型，下载约 190–232 MB。首次使用请预留 600 MB",
+                        missingHint = "内置 Sherpa 中文识别，Vosk 可按需下载。首次使用请预留 600 MB",
                         missingToast = "没找到语音助手，先装一次",
                     )
 

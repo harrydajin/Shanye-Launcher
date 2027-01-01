@@ -10,8 +10,8 @@ import org.junit.rules.TemporaryFolder
 class OfflineModelFilesTest {
     @get:Rule val tmp = TemporaryFolder()
 
-    @Test fun lengthsMatchBothSignedAssets() {
-        for ((prefix, files) in listOf("sherpa" to OfflineModelFiles.sherpa, "vosk" to OfflineModelFiles.vosk)) {
+    @Test fun lengthsMatchBundledSherpa() {
+        for ((prefix, files) in listOf("sherpa" to OfflineModelFiles.sherpa)) {
             val zip = File("src/main/assets/offline").listFiles()!!.single {
                 it.name.startsWith(prefix) && it.extension == "zip"
             }

@@ -14,10 +14,10 @@ import kotlin.math.abs
 import kotlin.math.log10
 
 /**
- * 离线语音识别：收音 → Vosk → 原始文字。
+ * 离线语音识别：收音 → Sherpa 或已安装的 Vosk → 原始文字。
  *
  * 本 APK 只负责把声音转成文字，不理解这句话要干什么。识别结果原样交回桌面。
- * 首启从 APK 解压离线模型到本应用私有目录，全离线识别。
+ * 首次安装从 APK 提取 Sherpa，后续独立更新模型，全离线识别。
  */
 object VoiceEngine {
 
@@ -76,12 +76,12 @@ object VoiceEngine {
 
     fun isModelReady(ctx: Context): Boolean {
         val d = modelDir(ctx)
-        return OfflineModelFiles.complete(d, OfflineModelFiles.vosk)
+        return OfflineModelFiles.revision(d, OfflineModelFiles.vosk) > 0
     }
 
     /** 当前优先使用的本地识别引擎：流式 Zipformer 已装则优先，否则回退 Vosk。 */
     fun preferredLocalService(ctx: Context): String =
-        if (SherpaAsr.isModelReady(ctx)) VoiceBridge.ASR_LOCAL_SHERPA else VoiceBridge.ASR_LOCAL_VOSK
+        if (!SherpaAsr.isModelReady(ctx) && isModelReady(ctx)) VoiceBridge.ASR_LOCAL_VOSK else VoiceBridge.ASR_LOCAL_SHERPA
 
     /** 模型加载要几百毫秒到一两秒，缓存住，别每次点麦克风都重来 */
     fun ensureModel(ctx: Context): Model? {
@@ -93,7 +93,7 @@ object VoiceEngine {
             try {
                 val dir = modelDir(ctx)
                 if (!isModelReady(ctx)) {
-                    lastError = "语音模型还没装（缺 ${dir.absolutePath}）"
+                    lastError = "本地识别不可用，请在语音设置中恢复 Sherpa 或下载 Vosk 备用模型"
                     Log.w(TAG, lastError!!)
                     return null
                 }

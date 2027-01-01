@@ -20,6 +20,29 @@ class VoiceVariantTest {
             .put("sha256", "a".repeat(64)).put("variants", variants)
     }
 
+    @Test fun appOnlyRequiresAReadyModelAndMatchingFullArtifact() {
+        val abi = arm.first()
+        val patch = "Shanye-Voice-update-1.0.72-$abi.apk"
+        val data = listing(arm)
+        val update = item(abi).put("url", patch).put("size", 27)
+        data.getJSONObject("variants").getJSONObject(abi).put("appOnly", update)
+        assertFalse(ToolInstaller.parseManifest(voice, data, base, arm).appOnly)
+        val compact = ToolInstaller.parseManifest(voice, data, base, arm, true)
+        assertTrue(compact.appOnly)
+        assertEquals(27L, compact.size)
+        assertEquals("$base/$patch", compact.url)
+        update.put("url", patch.replace("1.0.72","1.0.73"))
+        assertFalse(ToolInstaller.parseManifest(voice, data, base, arm, true).appOnly)
+
+        val full = "Shanye-Voice-1.0.72-$abi.apk"
+        val sums = "a".repeat(64) + "  " + full + "\n" + "b".repeat(64) + "  " + patch
+        assertEquals(full, CommunityReleases.select(sums, "voice", arm).name)
+        assertEquals(patch, CommunityReleases.select(sums, "voice", arm, true).name)
+        assertEquals(full, CommunityReleases.select(sums.replace(patch, patch.replace(abi, "x86")), "voice", arm, true).name)
+        assertEquals(full, CommunityReleases.select(sums.replace(patch, patch.replace("1.0.72","1.0.73")), "voice", arm, true).name)
+        assertTrue(runCatching { CommunityReleases.select(sums.substringAfter("\n"), "voice", arm, true) }.isFailure)
+    }
+
     @Test fun followsNativeAbiOrderAndUsesTheWholeMatchingArtifact() {
         for (order in listOf(arm, arm.reversed(), intel, listOf("x86"))) {
             val result = ToolInstaller.parseManifest(voice, listing(intel), base, order)

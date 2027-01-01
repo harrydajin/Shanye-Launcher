@@ -1,8 +1,8 @@
 Offline speech recognition models
 Sherpa streaming Zipformer Chinese int8, 2025-06-30
 https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30
-Vosk small Chinese 0.22, Alpha Cephei
+Vosk small Chinese 0.22, Alpha Cephei (optional download, not bundled)
 https://alphacephei.com/vosk/models
 Both models are licensed under Apache License, Version 2.0.
-Only runtime files are included. ZIP packaging has been changed.
+Only Sherpa runtime files are included in full installers. Its ZIP packaging has been changed.
 License text: assets/sherpa_kws/LICENSE-sherpa-onnx.txt

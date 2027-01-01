@@ -34,6 +34,22 @@ object ToolInstaller {
             listOf("armeabi-v7a") + (abis - "armeabi-v7a") else abis
     }
 
+    // Same-signature status provider, v1 = compatible streaming Sherpa already installed.
+    // Old voice versions and any unsupported device fall back to a full installer.
+    private fun canReuseModel(ctx: Context, tool: Tool): Boolean {
+        if (tool.id != "voice" || tool.pkg != "com.shanoye.voice") return false
+        return runCatching {
+            val provider = ctx.packageManager.resolveContentProvider("com.shanoye.voice.models", 0)
+            if (provider?.packageName != tool.pkg ||
+                ctx.packageManager.checkSignatures(ctx.packageName, tool.pkg) !=
+                    android.content.pm.PackageManager.SIGNATURE_MATCH) return false
+            ctx.contentResolver.query(Uri.parse("content://com.shanoye.voice.models/v1"),
+                null, null, null, null)?.use {
+                it.moveToFirst() && it.getInt(it.getColumnIndexOrThrow("sherpaReady")) == 1
+            } == true
+        }.getOrDefault(false)
+    }
+
     private const val TAG = "ToolInstaller"
 
     /** 工具清单与安装包大小上限，避免异常服务端/中间人把磁盘和内存写爆 */
@@ -102,6 +118,7 @@ object ToolInstaller {
         val note: String = "",
         val source: String = "",
         val abi: String = "",
+        val appOnly: Boolean = false,
         val checkedBase: String = source,
         val epoch: Long = AppEndpoints.authEpoch,
     ) {
@@ -284,8 +301,8 @@ object ToolInstaller {
                     fetch(ctx, base, tool)
                 }, github = {
                     val text = catalog?.value?.getOrThrow() ?: CommunityReleases.fetch()
-                    val apk = CommunityReleases.select(text, tool.id, toolAbis(ctx))
-                    Info(versionName = apk.versionName, url = apk.url, sha256 = apk.sha256, note = apk.abi, abi = apk.abi)
+                    val apk = CommunityReleases.select(text, tool.id, toolAbis(ctx), local > 0 && canReuseModel(ctx, tool))
+                    Info(versionName = apk.versionName, url = apk.url, sha256 = apk.sha256, note = apk.abi, abi = apk.abi, appOnly = apk.name.startsWith("Shanye-Voice-update-"))
                 }, fallback = { github = true; reasonForFallback = it }).copy(checkedBase = base, epoch = epoch)
             }
         }
@@ -321,7 +338,8 @@ object ToolInstaller {
             busy = false,
             text = label + when {
                 local == 0L -> "可安装 ${info.versionName}" + if (github && info.note.isNotBlank()) " · ${info.note}" else ""
-                info.isNewer(local, localName) -> "本机 $localName，可更新到 ${info.versionName}"
+                info.isNewer(local, localName) -> "本机 $localName，可更新到 ${info.versionName}" +
+                    if (info.appOnly) " · 仅更新程序，复用本地模型" else ""
                 else -> "已安装 $localName，无可用更新"
             },
             remote = info,
@@ -438,6 +456,11 @@ object ToolInstaller {
             state.remove(tool.id)
             return
         }
+        if (info.appOnly && !withContext(Dispatchers.IO) { canReuseModel(ctx, tool) }) {
+            apk.delete()
+            set(tool.id, UiState(text = "本地模型状态已变化，请重新检查以获取完整包"))
+            return
+        }
         set(tool.id, st(tool.id).copy(progress = 100, text = "等待系统确认安装…"))
         val result = install(ctx, tool, apk)
         fun confirmed(): Boolean {
@@ -471,12 +494,12 @@ object ToolInstaller {
 
     /** 顶层字段始终指向通用包，旧清单没有 variants。子包与通用包共用版本和签名。 */
     internal fun parseManifest(
-        tool: Tool, manifest: JSONObject, base: String, supported: List<String>
+        tool: Tool, manifest: JSONObject, base: String, supported: List<String>, appOnly: Boolean = false
     ): Info {
         val voice = tool.id == "voice" && tool.pkg == "com.shanoye.voice"
         val versionCode = manifest.optInt("versionCode")
         val versionName = manifest.optString("versionName")
-        val artifact = if (voice && manifest.has("variants")) {
+        val full = if (voice && manifest.has("variants")) {
             val variants = manifest.optJSONObject("variants") ?: error("工具清单的语音架构列表无效")
             // x86 车机可能额外声明可转译 ARM。优先级以系统原生架构族为界。
             val native = when (supported.firstOrNull()) {
@@ -497,6 +520,18 @@ object ToolInstaller {
             ) { "工具清单的 $abi 语音包版本、地址、大小或校验码无效" }
             item
         } else manifest
+        val selectedAbi = if (voice) supported.firstOrNull {
+            manifest.optJSONObject("variants")?.optJSONObject(it) === full
+        } ?: "universal" else ""
+        val patch = if (voice && appOnly) full.optJSONObject("appOnly")?.takeIf {
+            val name = "Shanye-Voice-update-$versionName-$selectedAbi.apk"
+            it.optString("url") in setOf(name, "releases/$name") &&
+                it.optLong("size") in 1L..maxToolBytes(tool) &&
+                it.optString("sha256").matches(Regex("[a-fA-F0-9]{64}")) &&
+                (!it.has("versionCode") || it.optInt("versionCode") == versionCode) &&
+                (!it.has("versionName") || it.optString("versionName") == versionName)
+        } else null
+        val artifact = patch ?: full
         val downloadUrl = AppEndpoints.resolve(base, artifact.optString("url").ifBlank { tool.apkName })
         require(ServiceConfigRules.toolTokenAllowed(base, downloadUrl)) { "工具清单中的地址不在当前工具目录" }
         require(versionCode > 0 && versionName.isNotBlank() && artifact.optLong("size") in 0L..maxToolBytes(tool) &&
@@ -508,8 +543,8 @@ object ToolInstaller {
             size = artifact.optLong("size"),
             sha256 = artifact.optString("sha256"),
             note = manifest.optString("note"),
-            abi = if (tool.id == "voice") supported.firstOrNull { manifest.optJSONObject("variants")?.optJSONObject(it) === artifact }
-                ?: "universal" else "",
+            abi = selectedAbi,
+            appOnly = patch != null,
             source = base,
         )
     }
@@ -553,7 +588,7 @@ object ToolInstaller {
             val signer = manifest.optString("signerSha256").lowercase()
             if (signer.isNotEmpty() && signer !in ApkVerify.trustedToolSigners(ctx, tool.pkg))
                 throw NoCloudPackage("云端签名不匹配")
-            return parseManifest(tool, manifest, base, toolAbis(ctx))
+            return parseManifest(tool, manifest, base, toolAbis(ctx), canReuseModel(ctx, tool))
         } finally {
             conn.disconnect()
         }

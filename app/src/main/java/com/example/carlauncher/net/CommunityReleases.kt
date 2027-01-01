@@ -19,6 +19,7 @@ internal object CommunityReleases {
         "island" to "Island", "obdbridge" to "OBDBridge")
     private val version = Regex("""[0-9]{1,8}(?:\.[0-9]{1,8}){2}""")
     private val apk = Regex("""Shanye-(Launcher|Voice|Wallpaper|Island|OBDBridge)-([0-9.]+)(?:-(armeabi-v7a|arm64-v8a|x86_64|x86|universal))?\.apk""")
+    private val voiceUpdate = Regex("""Shanye-Voice-update-([0-9.]+)-(armeabi-v7a|arm64-v8a|x86_64|x86|universal)[.]apk""")
     private val checksum = Regex("""([0-9a-fA-F]{64})[ \t]+\*?([^\s]+)""")
     private val assetHosts = setOf("release-assets.githubusercontent.com", "objects.githubusercontent.com")
     private val arm = setOf("arm64-v8a", "armeabi-v7a")
@@ -38,7 +39,18 @@ internal object CommunityReleases {
         return a[index] > b[index]
     }
 
-    fun select(text: String, id: String, supported: List<String>): Asset {
+    fun select(text: String, id: String, supported: List<String>, appOnly: Boolean = false): Asset {
+        val full = selectFull(text, id, supported)
+        if (!appOnly || id != "voice" || full.abi.isBlank()) return full
+        // The full package always decides version and ABI. Never offer an orphan update for a new install.
+        val name = "Shanye-Voice-update-" + full.versionName + "-" + full.abi + ".apk"
+        val update = text.removePrefix("\uFEFF").lineSequence().mapNotNull {
+            checksum.matchEntire(it.trim())?.takeIf { m -> m.groupValues[2] == name }
+        }.singleOrNull() ?: return full
+        return full.copy(name = name, sha256 = update.groupValues[1].lowercase(Locale.ROOT))
+    }
+
+    private fun selectFull(text: String, id: String, supported: List<String>): Asset {
         val kind = prefix.getValue(id)
         val matches = text.removePrefix("\uFEFF").lineSequence().mapNotNull { line ->
             val (hash, file) = checksum.matchEntire(line.trim())?.destructured ?: return@mapNotNull null
@@ -79,7 +91,7 @@ internal object CommunityReleases {
     fun open(url: String, offset: Long = 0): HttpURLConnection {
         var uri = URI(url)
         val file = uri.rawPath.substringAfterLast('/')
-        require(file == SUMS || apk.matches(file)) { "GitHub 文件名无效" }
+        require(file == SUMS || apk.matches(file) || voiceUpdate.matches(file)) { "GitHub 文件名无效" }
         for (step in 0..4) {
             require(allowed(uri, file, step > 0)) { "GitHub 下载地址不受信任" }
             val conn = (uri.toURL().openConnection() as HttpsURLConnection).apply {

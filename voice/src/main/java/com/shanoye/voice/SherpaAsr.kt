@@ -16,7 +16,7 @@ import java.io.File
  * 模型来自 k2-fsa 官方发布（Apache-2.0）：
  * sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30。
  * 正式包首启由 ModelDownloader 将内置模型解压到应用私有目录；模型缺失时
- * VoiceEngine 仍会回退到原有的 Vosk 小模型，保证离线识别可用。
+ * 如已安装可选的 Vosk 模型，VoiceEngine 可回退到它。
  */
 object SherpaAsr {
 
@@ -39,7 +39,7 @@ object SherpaAsr {
 
     fun isModelReady(ctx: Context): Boolean {
         val d = modelDir(ctx)
-        return OfflineModelFiles.complete(d, OfflineModelFiles.sherpa)
+        return OfflineModelFiles.revision(d, OfflineModelFiles.sherpa) > 0
     }
 
     /** 加载并缓存流式识别器；模型缺失或加载失败返回 null，由调用方回退 Vosk。 */

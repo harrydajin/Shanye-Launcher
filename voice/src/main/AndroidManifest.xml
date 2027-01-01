@@ -45,6 +45,12 @@
         android:requestLegacyExternalStorage="true"
         android:theme="@style/Theme.Voice">
 
+        <provider
+            android:name=".ModelStatusProvider"
+            android:authorities="com.shanoye.voice.models"
+            android:exported="true"
+            android:permission="com.example.carlauncher.permission.ECOSYSTEM_IPC" />
+
         <receiver android:name=".WakeBootReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

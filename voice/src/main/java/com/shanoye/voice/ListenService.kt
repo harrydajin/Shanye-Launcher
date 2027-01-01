@@ -170,7 +170,7 @@ class ListenService : Service() {
             onSpeechResult(id, "")
             return
         }
-        // 优先走讯飞听写（识别质量远好于本地小模型）；没配凭据、没网或连不上时退回 Vosk。
+        // 优先走讯飞听写（识别质量远好于本地小模型）；没配凭据、没网或连不上时退回本地识别。
         val cloudAvailable = com.shanoye.voice.net.RelayIat.available(this)
         main.post {
             if (!turns.current(id)) return@post
@@ -183,7 +183,7 @@ class ListenService : Service() {
 
     private fun startEngine(id: Long, cloudAvailable: Boolean, muteMs: Long) {
         // 本地路径马上确定；云端要等 WebSocket 真正建立后再标注，
-        // 否则离线/连不上时会先闪一下“讯飞云端”再切回“Vosk 本地”。
+        // 否则离线/连不上时会先闪一下“讯飞云端”再切回本地识别。
         currentAsrService = if (cloudAvailable) "" else VoiceEngine.preferredLocalService(this)
         activeAsrService = currentAsrService
         // 开始收音：通知桌面暂停正在播的音乐，避免灌进麦克风。

@@ -20,7 +20,7 @@ val allowDebugReleaseSigning = findProperty("allowDebugReleaseSigning")?.toStrin
     ?.equals("true", ignoreCase = true) == true
 if (!hasReleaseSigning && !allowDebugReleaseSigning) {
     tasks.configureEach {
-        if (name == "preReleaseBuild") {
+        if (name == "preReleaseBuild" || name == "preAppOnlyBuild") {
             doFirst {
                 throw GradleException(
                     "发布构建缺少正式签名：CarLauncher 根目录未配置完整的 keystore.properties。" +
@@ -39,9 +39,8 @@ val verifyOfflineAsr by tasks.registering {
     val assets = file("src/main/assets/offline")
     val checksums = mapOf(
         "sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30.zip" to "fe837386269150926091bbc684d4c3787bb6ece14aafb435a06f633cbe63fb92",
-        "vosk-model-small-cn-0.22.zip" to "f652529f6c6e75d342b8cd5ed9410071bc160233feb9f0260c04adefc19b5b2d",
     )
-    inputs.dir(assets)
+    inputs.files(checksums.keys.map { assets.resolve(it) })
     inputs.property("asrChecksums", checksums)
     doLast {
         checksums.forEach { (name, expected) ->
@@ -62,7 +61,20 @@ val verifyOfflineAsr by tasks.registering {
         }
     }
 }
-tasks.named("preBuild") { dependsOn(verifyOfflineAsr) }
+// 旧工作区可能仍有 Vosk ZIP。只将指定的主模型复制到首次安装包。
+val commonVoiceAssets by tasks.registering(Sync::class) {
+    from("src/main/assets") { exclude("offline/*.zip") }
+    into(layout.buildDirectory.dir("generated/voice/common"))
+}
+val offlineVoiceAssets by tasks.registering(Sync::class) {
+    dependsOn(verifyOfflineAsr)
+    from("src/main/assets") { include("offline/sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30.zip") }
+    into(layout.buildDirectory.dir("generated/voice/primary"))
+}
+tasks.named("preBuild") { dependsOn(commonVoiceAssets) }
+tasks.matching { it.name == "preDebugBuild" || it.name == "preReleaseBuild" }.configureEach {
+    dependsOn(offlineVoiceAssets)
+}
 
 android {
     androidResources { noCompress += "zip" }
@@ -85,8 +97,8 @@ android {
         applicationId = "com.shanoye.voice"
         minSdk = 26
         targetSdk = 34
-        versionCode = 77
-        versionName = "1.0.76"
+        versionCode = 78
+        versionName = "1.0.77"
 
         externalNativeBuild {
             cmake {
@@ -105,6 +117,10 @@ android {
     sourceSets {
         getByName("main") {
             java.srcDir("$rootDir/shared/src/main/java")
+            assets.setSrcDirs(listOf(layout.buildDirectory.dir("generated/voice/common")))
+        }
+        listOf("debug", "release").forEach {
+            getByName(it).assets.srcDir(layout.buildDirectory.dir("generated/voice/primary"))
         }
     }
 
@@ -131,6 +147,10 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+        }
+        create("appOnly") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
         }
         debug {
             isMinifyEnabled = false

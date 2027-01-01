@@ -648,13 +648,8 @@ class VoiceActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(10) })
 
-        val resources = card()
-        resources.addView(sectionTitle("离线语音资源"))
-        modelSummary = bodyText(ModelDownloader.summary(this))
-        resources.addView(modelSummary)
-        resources.addView(smallButton("恢复内置模型", primary = true) { restoreModels(force = true) })
-        resources.addView(smallButton("从文件更新模型 ZIP", primary = false) { pickLocalModel() })
-        col.addView(resources)
+        col.addView(smallButton("管理离线语音模型", false) { showPage(pageEngine) },
+            LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(12) })
 
         val tipCard = card()
         tipCard.addView(sectionTitle("使用说明"))
@@ -1242,6 +1237,27 @@ class VoiceActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ))
 
+        val resources = card()
+        resources.addView(sectionTitle("离线语音模型"))
+        resources.addView(bodyText("优先使用 Sherpa。Vosk 仅在主模型无法加载时备用，不影响日常唤醒。"))
+        modelSummary = bodyText(ModelDownloader.summary(this))
+        resources.addView(modelSummary)
+        fun action(label: String, primary: Boolean = false, click: () -> Unit) =
+            smallButton(label, primary, click).also {
+                resources.addView(it, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(8) })
+            }
+        voskButton = action("下载 Vosk 备用模型 · 41.9 MiB", true) {
+            confirmModel("下载 Vosk 备用模型？", "将从 Vosk 官方或山野发布页下载约 41.9 MiB，安装时请预留 120 MiB。仅下载模型，不上传语音。") {
+                ModelDownloader.downloadVosk(applicationContext, ::modelResult)
+            }
+        }
+        checkModelsButton = action("检查模型更新") { checkModels() }
+        cancelModelButton = action("取消下载") { ModelDownloader.cancel() }
+        restoreModelButton = action("恢复内置 Sherpa") { restoreModels(force = true) }
+        importModelButton = action("从文件导入模型 ZIP") { pickLocalModel() }
+        col.addView(resources, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        refreshModels()
+
         val sysCard = card()
         sysCard.addView(sectionTitle("同行者系统语音"))
         sysCard.addView(TextView(this).apply {
@@ -1614,7 +1630,7 @@ class VoiceActivity : Activity() {
     // ---------------------------------------------------------------- 交互与刷新
 
     private fun refresh() {
-        modelSummary?.text = ModelDownloader.summary(this)
+        if (currentPage == pageEngine) refreshModels()
         val word = VoiceBridge.wakeWord(this)
         val modelReady = VoiceEngine.isModelReady(this)
         val sherpaReady = SherpaAsr.isModelReady(this)
@@ -1658,7 +1674,7 @@ class VoiceActivity : Activity() {
                 statusTitle.text = "离线模型未就绪"
                 statusDesc.text = ModelDownloader.lastError ?: "请点下方按钮从安装包恢复。"
                 setStatusPill("需恢复", warning)
-                showAction("恢复内置模型")
+                showAction(if (ModelDownloader.bundled(this)) "恢复内置模型" else "管理离线模型")
             }
             else -> {
                 when (ws.phase) {
@@ -1685,7 +1701,7 @@ class VoiceActivity : Activity() {
                         statusDesc.text = "亮屏时唤醒后，直接说出目的地，或告诉我想做什么。"
                         setStatusPill("待命就绪", accent)
                         if (!sherpaReady) {
-                            showAction("恢复内置 Sherpa 模型")
+                            showAction(if (ModelDownloader.bundled(this)) "恢复内置 Sherpa 模型" else "管理离线模型")
                         } else if (!hasStorage()) {
                             showAction("授予文件权限（放歌降噪用）")
                         } else {
@@ -2117,6 +2133,51 @@ class VoiceActivity : Activity() {
 
     private var modelSummary: TextView? = null
 
+    private var voskButton: TextView? = null
+    private var checkModelsButton: TextView? = null
+    private var cancelModelButton: TextView? = null
+    private var restoreModelButton: TextView? = null
+    private var importModelButton: TextView? = null
+
+    private fun refreshModels() {
+        modelSummary?.text = ModelDownloader.summary(this)
+        val busy = ModelDownloader.downloading
+        val online = ModelDownloader.transfer != null
+        voskButton?.visibility = if (!VoiceEngine.isModelReady(this) && !online) View.VISIBLE else View.GONE
+        cancelModelButton?.visibility = if (online) View.VISIBLE else View.GONE
+        restoreModelButton?.visibility = if (ModelDownloader.bundled(this)) View.VISIBLE else View.GONE
+        for (btn in listOfNotNull(voskButton, checkModelsButton, importModelButton, restoreModelButton)) {
+            btn.isEnabled = !busy
+            btn.alpha = if (busy) 0.55f else 1f
+        }
+    }
+
+    private fun confirmModel(title: String, message: String, accept: () -> Unit) {
+        android.app.AlertDialog.Builder(this).setTitle(title).setMessage(message)
+            .setNegativeButton("取消", null)
+            .setPositiveButton("下载并安装") { _, _ -> accept(); refreshModels() }
+            .show()
+    }
+
+    private fun checkModels() {
+        ModelDownloader.checkUpdates(applicationContext) { releases, message ->
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                refreshModels()
+                if (releases.isEmpty()) { modelResult(message); return@runOnUiThread }
+                val names = releases.map { it.key + " r" + it.revision + " · " +
+                    String.format(java.util.Locale.ROOT, "%.1f MiB", it.size / 1048576.0) }.toTypedArray()
+                android.app.AlertDialog.Builder(this).setTitle(message)
+                    .setItems(names) { _, which ->
+                        confirmModel("更新 " + names[which], "仅更新所选模型。下载或校验失败会保留当前版本。") {
+                            ModelDownloader.download(applicationContext, releases[which], ::modelResult)
+                        }
+                    }.setNegativeButton("取消", null).show()
+            }
+        }
+        refreshModels()
+    }
+
     private fun modelResult(msg: String) {
         runOnUiThread {
             if (isDestroyed || isFinishing) return@runOnUiThread
@@ -2132,7 +2193,7 @@ class VoiceActivity : Activity() {
         }
         android.app.AlertDialog.Builder(this)
             .setTitle("这台车机没有文件选择器")
-            .setMessage("语音已自带中文识别模型，正常使用无需导入。需要修复时，可直接从安装包恢复。")
+            .setMessage("可在语音方案页下载 Vosk，或安装相同版本的语音完整包以恢复 Sherpa。")
             .setNegativeButton("关闭", null)
             .setPositiveButton("恢复内置模型") { _, _ -> restoreModels(force = true) }
             .show()
@@ -2147,6 +2208,11 @@ class VoiceActivity : Activity() {
     }
 
     private fun restoreModels(force: Boolean = false) {
+        if (!ModelDownloader.bundled(this)) {
+            showPage(pageEngine)
+            Toast.makeText(this, "请检查模型更新、导入模型 ZIP，或覆盖安装语音完整包", Toast.LENGTH_LONG).show()
+            return
+        }
         ModelDownloader.installBundled(applicationContext, force, ::modelResult)
         refresh()
     }

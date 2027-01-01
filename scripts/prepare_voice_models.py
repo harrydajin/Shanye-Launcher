@@ -1,4 +1,4 @@
-"""Extract only the two pinned, redistributable model ZIPs from a Shanye Voice release."""
+"""Extract only the pinned Sherpa model ZIP from a Shanye Voice release."""
 import argparse
 import hashlib
 import os
@@ -9,9 +9,6 @@ from zipfile import ZipFile
 MODELS = {
     "sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30.zip": (
         128003197, "fe837386269150926091bbc684d4c3787bb6ece14aafb435a06f633cbe63fb92"
-    ),
-    "vosk-model-small-cn-0.22.zip": (
-        44294157, "f652529f6c6e75d342b8cd5ed9410071bc160233feb9f0260c04adefc19b5b2d"
     ),
 }
 ASSETS = Path(__file__).resolve().parents[1] / "voice/src/main/assets/offline"

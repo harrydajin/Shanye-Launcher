@@ -30,6 +30,24 @@ internal object OfflineModelFiles {
         "ivector/splice.conf" to 35L,
     )
 
+    // Only written in a private staging directory after signature, ZIP hash and lengths all match.
+    private const val MARK = ".shanye-model"
+    fun mark(dir: File, release: SpeechModelRelease) {
+        File(dir, MARK).writeText(release.revision.toString() + "," +
+            release.lengths.toSortedMap().values.joinToString(","))
+    }
+
+    fun revision(dir: File, baseline: Map<String, Long>): Int {
+        val marker = File(dir, MARK)
+        if (!marker.exists()) return if (complete(dir, baseline)) 1 else 0
+        return runCatching {
+            val values = marker.readText().split(',')
+            require(values.size == baseline.size + 1)
+            val lengths = baseline.keys.sorted().zip(values.drop(1).map(String::toLong)).toMap()
+            if (complete(dir, lengths)) values.first().toInt().coerceAtLeast(0) else 0
+        }.getOrDefault(0)
+    }
+
     fun complete(dir: File, files: Map<String, Long>): Boolean =
         files.all { (path, bytes) -> File(dir, path).let { it.isFile && it.length() == bytes } }
 }
