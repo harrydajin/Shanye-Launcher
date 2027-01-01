@@ -23,10 +23,13 @@ class SceneProbe : Instrumentation() {
     private var measuredFrames = 0
     private var fixedClock: Long? = null
     private var checkControls = false
+    private var timeline = emptyList<Long>()
     override fun onCreate(arguments: Bundle?) {
         fixedClock = arguments?.getString("clockMs")?.toLongOrNull()
         measuredFrames = arguments?.getString("measure")?.toIntOrNull()?.coerceIn(0,120) ?: 0
         checkControls = arguments?.getString("controls") == "1"
+        timeline = arguments?.getString("timesMs").orEmpty().split(',').take(40)
+            .mapNotNull { it.toLongOrNull()?.takeIf { ms -> ms in 0L..600000L } }
         start()
     }
 
@@ -121,14 +124,18 @@ class SceneProbe : Instrumentation() {
                 engine.load(file)
             }
             record.put("frames",frames)
-            for ((step,hour) in listOf(12,12,18,23,23).withIndex()) {
+            // Optional fixed-noon captures separate motion from changes in lighting or input.
+            val custom = timeline.isNotEmpty()
+            if (custom) record.put("timesMs",JSONArray(timeline))
+            val hours = if (custom) List(timeline.size) { 12 } else listOf(12,12,18,23,23)
+            for ((step,hour) in hours.withIndex()) {
                 date.set(Calendar.HOUR_OF_DAY,hour)
-                setHour(hour,listOf(0.0,0.0,0.5,1.0,1.0)[step])
-                if (step == 4) {
+                setHour(hour,if (custom) 0.0 else listOf(0.0,0.0,0.5,1.0,1.0)[step])
+                if (!custom && step == 4) {
                     engine.touch(true,320f,180f,1f)
                     engine.audio(FloatArray(64) { if (it < 8) .7f else .2f })
                 }
-                now += if (step == 4) 160L else 650L
+                now = if (custom) 100000L + timeline[step] else now + (if (step == 4) 160L else 650L)
                 GL.glViewport(0,0,width,height)
                 engine.draw(width,height)
                 record.put("layers",engine.layerCount).put("textureBytes",engine.textureBytes)

@@ -56,6 +56,36 @@ internal object EffectShaders {
             return mix(s,r,f.y);
         }
 
+        // Two independently flexing axes. The trunk moves slowly, while finer
+        // branches respond to gusts with a spatially varying delay.
+        vec2 foliageOffset(float seconds) {
+            vec2 along = axis(a.z);
+            vec2 across = vec2(-along.y,along.x);
+            float ratio = clamp(aspect*b.y,.08,12.);
+            vec2 extent = along/ratio + across*ratio;
+            float spread = .5;
+            if (b.x > 0. && a.w != 0.) {
+                vec2 cell = uv * (b.x*256.);
+                float canopy = noise(cell + vec2(7.3,19.1));
+                float tips = noise(cell*3.07 + vec2(17.,4.));
+                spread = .76*canopy+.24*tips;
+            }
+            float lag = a.w*(dot(uv,vec2(10.,5.)*along.x+vec2(5.,-10.)*along.y)
+                              + TAU*spread);
+            vec2 beat = vec2(1.,-.5) * (seconds*a.y);
+            vec2 phase = vec2(lag,lag+.4);
+            vec2 fast = sin(beat + phase);
+            vec2 branch = sin(phase - beat*vec2(.16,.084));
+            vec2 trunk = sin(phase*.9 + beat*vec2(.009,.003));
+            if (b.z != 1.) {
+                vec2 power = vec2(b.z);
+                fast = sign(fast)*pow(abs(fast),power);
+                branch = sign(branch)*pow(abs(branch),power);
+                trunk = sign(trunk)*pow(abs(trunk),power);
+            }
+            return (.005*a.x*abs(a.x)) * extent * (.84*fast+branch+trunk);
+        }
+
         vec2 warp(vec2 p, vec4 top, vec4 bottom) {
             return mix(mix(top.xy,top.zw,p.x),mix(bottom.xy,bottom.zw,p.x),p.y);
         }
@@ -174,10 +204,7 @@ internal object EffectShaders {
                 result = mix(sampleAt(uv-displacement*(f-.5)),
                     sampleAt(uv-displacement*(fract(f+.5)-.5)),weight);
             } else if (op == FOLIAGE) {
-                float g = t*a.y + a.w + dot(uv,vec2(11.0,5.0*b.y))*(1.0+b.x);
-                float gust = sin(g) + .42*sin(1.61*g+uv.y*7.0);
-                vec2 wind = axis(a.z-1.5707963);
-                result = sampleAt(uv + pow(max(mask,0.0),b.z)*a.x*.011*gust*wind);
+                result = sampleAt(uv + mask*foliageOffset(t));
             } else if (op == SHAKE) {
                 vec2 delta = sin(t*a.y*vec2(1.0,1.37)+uv.yx*5.0+a.z);
                 result = sampleAt(uv + mask*a.x*.016*delta);

@@ -26,7 +26,34 @@ internal class SceneParticles {
         val bokeh: Boolean = false, val alphaCeiling: Float = 1f,
         val wander: Float = 0f, val wanderRate: Float = 1f,
         val extraHalos: List<Halo> = emptyList(), val audioBand: SceneEffect.Pulse? = null,
-        val randomFrame: Boolean = false)
+        val randomFrame: Boolean = false, val flight: Flight? = null)
+
+    /** Only moving birds qualify. Butterflies also use style 2, but have their own timing. */
+    data class Flight(val source: String, val speed: Float, val verticalScale: Float,
+                      val radialX: Float, val radialY: Float, val glide: Float) {
+        // A tightly packed emitter with drag quickly converges to a common velocity.
+        // Spread the launch rather than deleting birds or producing a continuous stream.
+        fun launchSpan(e: Emitter): Float {
+            val authored = e.count/e.rate
+            if (!e.spherical || e.count < 8 || e.drag <= 0f || authored >= e.life*.4f ||
+                (e.gx == 0f && e.gy == 0f)) return authored
+            return max(authored,min(e.life*.4f,e.count*.16f))
+        }
+
+        // A flattened water image of the same flight should track the birds above it.
+        // Keep the layer's own scale, angle, opacity and visibility.
+        fun seedFor(e: Emitter, all: List<Emitter>): Int {
+            val other = all.firstOrNull { top ->
+                val f = top.flight
+                f != null && f.source == source && top.count == e.count && top.rate == e.rate &&
+                    top.life == e.life && f.speed == speed && top.warmUp == e.warmUp &&
+                    top.y > e.y && abs(top.x-e.x) <= 2f && top.dx == e.dx &&
+                    abs(verticalScale) < abs(f.verticalScale)*.85f && top.alpha > e.alpha &&
+                    top.switches == e.switches && top.gates == e.gates && top.alphaWindow == e.alphaWindow
+            }
+            return other?.seed ?: e.seed
+        }
+    }
     data class Burst(val count: Int, val speed: Float, val gravity: Float, val drag: Float, val life: Float)
     private data class Batch(val first: Int, val size: Int, val emitter: Emitter,
                              val texture: Int, val grid: SpriteGrid, val pool: ParticlePool? = null)
@@ -52,13 +79,25 @@ internal class SceneParticles {
             e.twinkle && e.radius <= 48f -> 1.24f
             else -> 1f
         }
+        private val hasSheet = textured
         private val x = e.x-width*.5f
         private val y = e.y-height*.5f
         private val c = cos(e.angle)
         private val s = sin(e.angle)
         private val period = max(e.life,e.count/e.rate)
+        private val span = e.flight?.launchSpan(e) ?: 0f
+        private val dense = span > e.count/e.rate
+        val glide = if (dense) e.flight?.glide ?: 0f else 0f
         private val phases = Random(seed).let { rng ->
-            FloatArray(e.count) { (it+.05f+.9f*rng.nextFloat())/e.rate }
+            FloatArray(e.count) {
+                val slot = it+.05f+.9f*rng.nextFloat()
+                if (!dense) slot/e.rate else {
+                    // Slight gaps between small groups. Monotonic even for short lifetimes.
+                    val u = slot / e.count
+                    val groups = max(2,e.count/9)
+                    span*(u - .58f*sin(2f*PI.toFloat()*groups*u)/(2f*PI.toFloat()*groups))
+                }
+            }
         }
         private val cycles = IntArray(e.count) { Int.MIN_VALUE }
 
@@ -80,8 +119,14 @@ internal class SceneParticles {
                 val r = sqrt(.5f+.5f*v)
                 val dx = e.dx * if (e.spherical) cos(u*PI.toFloat())*r else u
                 val dy = e.dy * if (e.spherical) sin(u*PI.toFloat())*r else v
-                val vx = e.vx + (e.maxVx-e.vx)*rng.nextFloat()
-                val vy = e.vy + (e.maxVy-e.vy)*rng.nextFloat()
+                var vx = e.vx + (e.maxVx-e.vx)*rng.nextFloat()
+                var vy = e.vy + (e.maxVy-e.vy)*rng.nextFloat()
+                val flight = e.flight
+                if (flight != null && e.spherical) {
+                    val impulse = rng.nextFloat()
+                    vx += flight.radialX*cos(u*PI.toFloat())*impulse
+                    vy += flight.radialY*sin(u*PI.toFloat())*impulse
+                }
                 val life = e.minLife+(e.life-e.minLife)*rng.nextFloat()
                 val size = e.minimumSize+(1f-e.minimumSize)*rng.nextFloat()
                 val depth = rng.nextFloat()
@@ -90,11 +135,21 @@ internal class SceneParticles {
                 data.put(p,x+c*dx-s*dy).put(p+1,y+s*dx+c*dy)
                 data.put(p+2,life).put(p+3,phases[i]+period*cycle)
                 data.put(p+4,c*vx-s*vy).put(p+5,s*vx+c*vy)
-                data.put(p+6,diameter*size).put(p+7,style)
+                // Slots 0..4 are fixed styles. For flight, pack speed variation in the
+                // style channel, leaving the layout shared by all point sprites intact.
+                val kind = when {
+                    flight != null -> 5f + flight.speed * (if (dense) .9f+.2f*depth else 1f)
+                    // An unavailable butterfly atlas must never produce the gull silhouette.
+                    style == 2f && !hasSheet -> 1f
+                    else -> style
+                }
+                data.put(p+6,diameter*size).put(p+7,kind)
                 data.put(p+8,e.color[0]).put(p+9,e.color[1]).put(p+10,e.color[2])
                 data.put(p+11,alpha*if (e.style == 3) .34f+.46f*depth else opacity)
                 data.put(p+12,e.fadeIn).put(p+13,e.fadeOut)
                 when {
+                    flight != null -> data.put(p+14,e.frequency*(.72f+.28f*depth))
+                        .put(p+15,e.amplitude*flight.verticalScale*(.45f+.55f*rng.nextFloat()))
                     e.style == 3 -> data.put(p+14,.35f+.62f*rng.nextFloat()+.35f*depth).put(p+15,depth)
                     e.wander > 0f -> data.put(p+14,e.wanderRate*(.7f+.6f*rng.nextFloat()))
                         .put(p+15,e.wander*(.55f+.45f*rng.nextFloat()))
@@ -157,7 +212,8 @@ internal class SceneParticles {
                 batches += Batch(first,count-first,e,0,SpriteGrid.SINGLE)
                 continue
             }
-            val pool = ParticlePool(e,width,height,image != null,sessionSeed)
+            val linkedSeed = e.flight?.seedFor(e,emitters) ?: e.seed
+            val pool = ParticlePool(e,width,height,image != null,sessionSeed xor e.seed xor linkedSeed)
             batches += Batch(first,e.count,e,image?.first ?: 0,image?.second ?: SpriteGrid.SINGLE,pool)
             count += e.count
             data.position(count*16)
@@ -210,8 +266,10 @@ internal class SceneParticles {
                 float age = life / spawn.z;
                 float angle = spawn.w * 78.0 + clock.x * 1.7;
                 float k = physics.z;
-                float traveled = k > .001 ? (1.0-exp(-k*life))/k : life;
-                float fall = k > .001 ? (life-traveled)/k : life*life*.5;
+                bool flying = flow.w >= 5.;
+                float travelTime = flying ? life*(flow.w-5.) : life;
+                float traveled = k > .001 ? (1.0-exp(-k*travelTime))/k : travelTime;
+                float fall = k > .001 ? (travelTime-traveled)/k : travelTime*travelTime*.5;
                 vec2 drift = flow.xy*traveled + physics.xy*fall;
                 if (flow.w == 1.0) drift.x += 9.0 * sin(angle);
                 float hz = flow.w < -1.5 ? min(motion.z,.14+.12*fract(spawn.w*4.17)) : motion.z;
@@ -219,6 +277,13 @@ internal class SceneParticles {
                     float u = motion.z*clock.x + 17.31*spawn.w;
                     drift += motion.w*vec2(sin(u)+.24*sin(2.27*u),.72*cos(1.31*u+spawn.x));
                 } else if (!meteor) drift.y += motion.w * sin(clock.x*hz*6.283185 + spawn.w*15.0);
+                if (flying && physics.w != 0.) {
+                    // Gliding and flapping have distinct periods. Shared launch times keep
+                    // the reflected flight in phase even when the water layer is compressed.
+                    float phase = spawn.w*11.37;
+                    float turn = travelTime*(.46+.36*fract(phase)) + phase;
+                    drift.y += physics.w*(sin(turn)+.46*sin(.57*turn+spawn.w))*smoothstep(0.,2.,travelTime);
+                }
                 vec2 at = spawn.xy + drift;
                 float diameter = meteor ? 7./viewport.z : flow.z*mix(1.0,animation.x,age);
                 if (glow.x > 0. && glow.w < .5) at = spawn.xy;
@@ -264,7 +329,11 @@ internal class SceneParticles {
                 }
                 float frame = clock.z < 0. ? floor(spawn.w*13.+spawn.x*1.37) :
                     (clock.z > 0. ? floor(life*clock.z + spawn.w*13.0) : angle);
-                style = vec2(flow.w,frame);
+                if (flying && clock.z > 0.) {
+                    float individual = fract(spawn.w*33.73);
+                    frame = floor(life*clock.z*(.87+.26*individual) + 19.*individual);
+                }
+                style = vec2(flying ? 2. : flow.w,frame);
             }
         """
         val fragment = """
@@ -387,7 +456,11 @@ internal class SceneParticles {
             val g = batch.grid
             GL.glBindTexture(GL.GL_TEXTURE_2D,batch.texture)
             GL.glUniform4f(cell,g.u,g.v,g.columns.toFloat(),g.count.toFloat())
-            GL.glUniform4f(physics,e.gx,e.gy,e.drag,if (e.bokeh) e.alphaCeiling else e.trail)
+            GL.glUniform4f(physics,e.gx,e.gy,e.drag,when {
+                e.bokeh -> e.alphaCeiling
+                e.flight != null -> batch.pool?.glide ?: 0f
+                else -> e.trail
+            })
             val fps = when {
                 e.randomFrame && g.count > 1 -> -1f
                 g.count > 1 && e.sequenceFps > 0f -> e.sequenceFps
@@ -532,7 +605,7 @@ internal class SceneParticles {
             val pos = node.vec("origin",0f)
             val scale = node.vec("scale",1f)
             val extent = emitter.vec("distancemax",emitter.number("distancemax",100f))
-            val life = ((options["lifetimerandom"]?.number("max",4f) ?: 4f) * over.number("lifetime",1f)).coerceIn(.4f,60f)
+            val life = ((options["lifetimerandom"]?.number("max",4f) ?: 4f) * over.number("lifetime",1f)).coerceIn(.4f,if (bird) 180f else 60f)
             val starName = node.optString("name").lowercase()
             val bokeh = !shooting && !bird && !butterfly && !leaf && burst == null &&
                 ("bokeh" in starName || "光斑" in starName || "bokeh" in name)
@@ -550,8 +623,15 @@ internal class SceneParticles {
             val velocity = options["velocityrandom"]?.vec("min",0f) ?: FloatArray(3)
             val upper = options["velocityrandom"]?.vec("max",0f) ?: velocity.copyOf()
             val speed = over.number("speed",1f).coerceIn(-10f,10f)
-            val offset = emitter.vec("origin",0f)
             val size = options["sizerandom"]?.number("max",6f) ?: 6f
+            val flight = if (bird && !shooting && burst == null) {
+                val impulse = emitter.number("speedmax",0f).coerceIn(0f,2000f)
+                Flight(node.optString("particle")+"#"+index,abs(speed),scale[1],
+                    impulse*scale[0]*directions[0],impulse*scale[1]*directions[1],
+                    (size*scale[1]*directions[1]*.7f).coerceIn(-80f,80f))
+            } else null
+            val velocityScale = if (flight == null) speed else sign(speed)
+            val offset = emitter.vec("origin",0f)
             val rgb = options["colorrandom"]?.vec("max",255f) ?: FloatArray(3) { 255f }
             for (k in rgb.indices) rgb[k] = (rgb[k]/255f).coerceIn(0f,1f)
             val fade = options["alphafade"]
@@ -608,10 +688,10 @@ internal class SceneParticles {
             } else null
             return Emitter(pos[0]+ox*co-oy*si,pos[1]+ox*si+oy*co,
                 extent[0]*scale[0]*directions[0],extent[1]*scale[1]*directions[1],
-                velocity[0]*scale[0]*speed,velocity[1]*scale[1]*speed,life,
+                velocity[0]*scale[0]*velocityScale,velocity[1]*scale[1]*velocityScale,life,
                 (size*abs(scale[0])*over.number("size",1f)).coerceIn(1f,if (bird || sheet != null) 512f else 24f),burst?.count ?: n,tint,
                 over.number("alpha",1f).coerceIn(0f,if (additive) 1.6f else 1f),style,node.optInt("id")+index,
-                upper[0]*scale[0]*speed,upper[1]*scale[1]*speed,
+                upper[0]*scale[0]*velocityScale,upper[1]*scale[1]*velocityScale,
                 fade?.number("fadeintime",.15f)?.coerceIn(.001f,.5f) ?: soft,
                 fade?.number("fadeouttime",.85f)?.coerceIn(.5f,.999f) ?: (1f-soft),
                 oscillate?.number("frequencymax",0f)?.coerceIn(0f,10f) ?: 0f,
@@ -634,7 +714,7 @@ internal class SceneParticles {
                 extraHalos=lights.drop(1),audioBand=audioBand,randomFrame=particle.optString("animationmode")=="randomframe",
                 twinkle=twinkle,minHz=alphaWave?.number("frequencymin",0f)?.coerceIn(0f,30f) ?: 0f,
                 wander=wander,wanderRate=wind?.number("timescale",1f)?.coerceIn(0f,4f) ?: 1f,
-                bokeh=bokeh,alphaCeiling=alphaWave?.number("scalemax",1f)?.coerceIn(0f,1f) ?: 1f)
+                flight=flight,bokeh=bokeh,alphaCeiling=alphaWave?.number("scalemax",1f)?.coerceIn(0f,1f) ?: 1f)
         }
     }
 }

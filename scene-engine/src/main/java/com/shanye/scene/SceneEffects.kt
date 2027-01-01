@@ -160,8 +160,9 @@ internal data class SceneEffect(
                 "waterflow" -> SceneEffect(Kind.FLOW,mask() ?: return null,
                     vec(strength,p.n("speed",.02f),p.n("phasescale",1f)),auxiliaryMap = mask(0,2))
                 "foliagesway","sway" -> SceneEffect(Kind.FOLIAGE,mask(),
-                    vec(strength,p.n("speeduv",speed),p.n("scrolldirection",1.57f),phase),
-                    vec(p.n("scale",1f),p.n("ratio",1f),p.n("power",1f,.1f,6f)))
+                    vec(p.n("strength",.4f,-1f,1f),p.n("speeduv",if (p.has("speed")) speed else 5f),
+                        p.n("scrolldirection",0f),p.n("phase",.5f)),
+                    vec(p.n("scale",.05f,0f,1f),p.n("ratio",.3f,.01f,10f),p.n("power",1f,.01f,6f)))
                 "shake","motion" -> SceneEffect(Kind.SHAKE,mask(),vec(strength,speed,phase))
                 "depthparallax" -> {
                     val scale = p.v("scale",1f,1f)
