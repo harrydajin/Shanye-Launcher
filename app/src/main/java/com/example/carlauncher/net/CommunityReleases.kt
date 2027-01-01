@@ -38,13 +38,15 @@ internal object CommunityReleases {
     class NoCompatibleVoice : IllegalStateException("公共版本没有适合本机架构的语音包")
 
     /** The public checksum list has version names only. APK versionCode is always checked before install. */
-    fun newer(remote: String, local: String): Boolean {
-        if (!version.matches(remote) || !version.matches(local)) return false
+    fun compareVersions(remote: String, local: String): Int? {
+        if (!version.matches(remote) || !version.matches(local)) return null
         val a = remote.split('.').map { it.toInt() }
         val b = local.split('.').map { it.toInt() }
-        val index = a.indices.firstOrNull { a[it] != b[it] } ?: return false
-        return a[index] > b[index]
+        val index = a.indices.firstOrNull { a[it] != b[it] } ?: return 0
+        return a[index].compareTo(b[index])
     }
+
+    fun newer(remote: String, local: String) = compareVersions(remote, local) == 1
 
     fun select(catalog: Catalog, id: String, supported: List<String>, appOnly: Boolean = false): Asset =
         select(catalog.listing, id, supported, appOnly)

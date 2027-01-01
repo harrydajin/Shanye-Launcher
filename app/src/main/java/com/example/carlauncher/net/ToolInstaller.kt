@@ -109,6 +109,11 @@ object ToolInstaller {
     fun otherSigner(ctx: Context, tool: Tool): Boolean = isInstalled(ctx, tool.pkg) &&
         ctx.packageManager.checkSignatures(ctx.packageName, tool.pkg) != android.content.pm.PackageManager.SIGNATURE_MATCH
 
+    enum class VersionStatus(val canInstall: Boolean, val batchLabel: String) {
+        NOT_INSTALLED(true, "尚未安装"), UPDATE(true, "可更新"), CURRENT(false, "版本一致"),
+        LOCAL_NEWER(false, "本机版本较新"), UNKNOWN(false, "无法比较版本")
+    }
+
     data class Info(
         val versionCode: Int = 0,
         val versionName: String = "",
@@ -123,8 +128,41 @@ object ToolInstaller {
         val epoch: Long = AppEndpoints.authEpoch,
     ) {
         fun current(base: String, currentEpoch: Long) = checkedBase == base && epoch == currentEpoch
-        fun isNewer(local: Long, name: String) = local <= 0L ||
-            if (source.isBlank()) CommunityReleases.newer(versionName, name) else versionCode > local
+        val provider get() = if (source.isBlank()) CommunityReleases.line(url) else "云端"
+
+        fun versionStatus(local: Long, name: String): VersionStatus {
+            if (local <= 0L) return VersionStatus.NOT_INSTALLED
+            val order = if (source.isBlank()) CommunityReleases.compareVersions(versionName, name)
+                else versionCode.toLong().takeIf { it > 0 }?.compareTo(local)
+            return when (order) {
+                null -> VersionStatus.UNKNOWN
+                0 -> VersionStatus.CURRENT
+                1 -> VersionStatus.UPDATE
+                else -> VersionStatus.LOCAL_NEWER
+            }
+        }
+
+        fun isNewer(local: Long, name: String) = versionStatus(local, name).canInstall
+
+        fun versionMessage(local: Long, name: String): String {
+            val installed = name.ifBlank { "#$local" }
+            return when (versionStatus(local, name)) {
+                VersionStatus.NOT_INSTALLED -> "可安装 $versionName"
+                VersionStatus.UPDATE -> "本机 $installed，可更新到 $versionName" +
+                    if (appOnly) " · 复用本地模型" else ""
+                VersionStatus.LOCAL_NEWER -> "已安装 $installed，本机版本较新"
+                VersionStatus.CURRENT -> "已安装 $installed，暂无更新"
+                VersionStatus.UNKNOWN -> "本机 $installed，无法比较版本"
+            }
+        }
+
+        fun noteTitle(local: Long, name: String) = when (versionStatus(local, name)) {
+            VersionStatus.UPDATE -> "可更新到 $versionName"
+            VersionStatus.NOT_INSTALLED -> "可安装 $versionName"
+            VersionStatus.LOCAL_NEWER -> "$provider $versionName · 早于本机版本"
+            VersionStatus.CURRENT -> "$provider $versionName · 与本机版本一致"
+            VersionStatus.UNKNOWN -> "$provider $versionName · 无法比较版本"
+        }
     }
 
     data class UiState(
@@ -182,8 +220,9 @@ object ToolInstaller {
                 if (stopBatch) break
                 val info = st(tool.id).remote
                 if (info == null) { done += "$title 检查失败"; continue }
-                if (!info.isNewer(installedCode(ctx, tool.pkg), installedName(ctx, tool.pkg))) {
-                    done += "$title 已最新"
+                val status = info.versionStatus(installedCode(ctx, tool.pkg), installedName(ctx, tool.pkg))
+                if (!status.canInstall || status == VersionStatus.NOT_INSTALLED) {
+                    done += "$title ${status.batchLabel}"
                     continue
                 }
                 if (unsupported(ctx,tool,info.versionName) != null) { done += "$title 不兼容"; continue }
@@ -307,11 +346,6 @@ object ToolInstaller {
             }
         }
         if (base != AppEndpoints.toolsBase(ctx) || epoch != AppEndpoints.authEpoch) return
-        val label = when {
-            reasonForFallback.isNotBlank() -> "$reasonForFallback，改查${result.getOrNull()?.let { CommunityReleases.line(it.url) } ?: "公共源"} · "
-            github -> "${result.getOrNull()?.let { CommunityReleases.line(it.url) } ?: "公共源"} · "
-            else -> "云端 · "
-        }
         val info = result.getOrNull()
 
         if (info == null) {
@@ -334,14 +368,10 @@ object ToolInstaller {
             return
         }
 
+        val fallback = if (reasonForFallback.isBlank()) "" else "$reasonForFallback，改查${info.provider} · "
         set(tool.id, UiState(
             busy = false,
-            text = label + when {
-                local == 0L -> "可安装 ${info.versionName}" + if (github && info.note.isNotBlank()) " · ${info.note}" else ""
-                info.isNewer(local, localName) -> "本机 $localName，可更新到 ${info.versionName}" +
-                    if (info.appOnly) " · 仅更新程序，复用本地模型" else ""
-                else -> "已安装 $localName，无可用更新"
-            },
+            text = fallback + info.versionMessage(local, localName),
             remote = info,
             localCode = local,
             localName = localName,

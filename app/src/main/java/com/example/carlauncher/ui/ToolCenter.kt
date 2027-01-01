@@ -2,7 +2,6 @@ package com.example.carlauncher.ui
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -30,23 +29,36 @@ internal fun publicQr(link: String): Bitmap {
     return Bitmap.createBitmap(pixels,384,384,Bitmap.Config.ARGB_8888)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ToolDetails(tool:ToolInstaller.Tool, title:String, installed:String, state:ToolInstaller.UiState) {
-    val info = state.remote
+internal fun ToolDetails(
+    tool: ToolInstaller.Tool, title: String, local: Long, localName: String,
+    info: ToolInstaller.Info?, compatible: Boolean
+) {
     val ctx = LocalContext.current
     val t = LocalTokens.current
     var mode by remember { mutableStateOf("") }
-    val chip = listOfNotNull(installed.takeIf { it.isNotBlank() && it != "—" }?.let { "本机 $it" },
-        info?.let { "可用 " + it.versionName },
+    val version = info?.versionStatus(local, localName)
+    val download = info?.takeIf { compatible && version?.canInstall == true }
+    val details = listOfNotNull(
+        localName.takeIf { info == null && local > 0 && it.isNotBlank() }?.let { "本机 $it" },
+        info?.let {
+            when (version) {
+                ToolInstaller.VersionStatus.LOCAL_NEWER, ToolInstaller.VersionStatus.UNKNOWN ->
+                    "${it.provider} ${it.versionName}"
+                else -> it.provider
+            }
+        },
         info?.abi?.takeIf { it.isNotBlank() } ?: if (tool.id == "voice") ToolInstaller.toolAbis(ctx).firstOrNull() else null,
-        info?.let { if (it.source.isBlank()) CommunityReleases.line(it.url) else "云端" },
-        if (tool.id == "voice" && info != null) (if (info.appOnly) "轻量更新" else "完整包") else null,
-        info?.size?.takeIf { it > 0 }?.let { PackageTransfer.size(it) })
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 60.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        if (chip.isNotEmpty()) Text(chip.joinToString("  ·  "), fontSize=13.sp,color=t.textSecondary)
-        TextButton(onClick={mode="更新日志"}) { Text("更新日志",color=t.accent) }
-        TextButton(onClick={mode="扫码下载"}) { Text("扫码下载",color=t.accent) }
+        if (tool.id == "voice" && download != null) (if (download.appOnly) "轻量更新" else "完整包") else null,
+        download?.size?.takeIf { it > 0 }?.let { PackageTransfer.size(it) })
+    FlowRow(Modifier.fillMaxWidth().padding(start = 60.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (details.isNotEmpty()) Text(details.joinToString("  ·  "), modifier = Modifier.align(Alignment.CenterVertically),
+            fontSize = 13.sp, color = t.textSecondary)
+        Row {
+            TextButton(onClick={mode="更新日志"}) { Text("更新日志",color=t.accent) }
+            TextButton(onClick={mode="扫码下载"}) { Text("扫码下载",color=t.accent) }
+        }
     }
     if (mode.isBlank()) return
     val qr = mode == "扫码下载"
@@ -55,7 +67,7 @@ internal fun ToolDetails(tool:ToolInstaller.Tool, title:String, installed:String
     var text by remember(mode, info, github) { mutableStateOf("正在读取…") }
     var bitmap by remember(mode, info, github) { mutableStateOf<Bitmap?>(null) }
     var openPage by remember(mode, info, github) { mutableStateOf(false) }
-    LaunchedEffect(mode, info, github) {
+    LaunchedEffect(mode, info, github, local, localName, compatible) {
         val result = withContext(Dispatchers.IO) {
             runCatching {
                 val cached = info?.takeIf { it.source.isBlank() }
@@ -67,7 +79,7 @@ internal fun ToolDetails(tool:ToolInstaller.Tool, title:String, installed:String
                     link.substringAfterLast('/') + "\n完整安装包，手机下载后可用 U 盘在车机安装。" to publicQr(link)
                 } else {
                     val topic = mapOf("voice" to "语音", "wallpaper" to "壁纸", "obdbridge" to "车况", "island" to "灵动岛")[tool.id] ?: title
-                    val local = ctx.assets.list("release-notes").orEmpty().sortedDescending().flatMap { file ->
+                    val history = ctx.assets.list("release-notes").orEmpty().sortedDescending().flatMap { file ->
                         ctx.assets.open("release-notes/$file").bufferedReader().use { input ->
                             ChangeLog.forTool(input.readText(), topic).map {
                                 file.removePrefix("release-v").removeSuffix(".md")+"  ·  "+it.title+"\n"+it.text
@@ -76,7 +88,7 @@ internal fun ToolDetails(tool:ToolInstaller.Tool, title:String, installed:String
                     }
                     val note = when {
                         fromCloud -> info?.note.orEmpty()
-                        cached != null && cached.isNewer(state.localCode,state.localName) && state.localCode > 0 ->
+                        cached != null && version == ToolInstaller.VersionStatus.UPDATE && compatible ->
                             runCatching {
                                 val tag = CommunityReleases.select(CommunityReleases.fetch(),"app",emptyList()).versionName
                                 ChangeLog.forTool(CommunityReleases.releaseNotes(tag), topic)
@@ -84,9 +96,12 @@ internal fun ToolDetails(tool:ToolInstaller.Tool, title:String, installed:String
                             }.getOrDefault("")
                         else -> ""
                     }
-                    val summary = if (note.isBlank()) "" else "可用版本 ${info?.versionName}\n" + note.take(2500)+"\n\n"
-                    (summary + if (local.isEmpty()) "此工具暂无单独说明" else
-                        "随桌面发布的相关变化\n\n"+local.take(8).joinToString("\n\n")) to null
+                    val summary = if (note.isBlank() || info == null) "" else {
+                        val heading = if (compatible) info.noteTitle(local, localName) else "${info.provider} ${info.versionName}"
+                        "$heading\n" + note.take(2500) + "\n\n"
+                    }
+                    (summary + if (history.isEmpty()) "此工具暂无单独说明" else
+                        "随桌面发布的相关变化\n\n"+history.take(8).joinToString("\n\n")) to null
                 }
             }
         }

@@ -1797,6 +1797,8 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                                 ?: if (ts.remote?.source?.isNotBlank() == true) "云端" else "正在连接…"
                             ts.busy -> ts.text
                             permission != null && !needUpdate && (!ts.checked || ts.remote != null) -> "已装 $localName · $permission"
+                            ts.remote != null && (ts.localCode != local || ts.localName != localName) ->
+                                ts.remote.versionMessage(local, localName)
                             ts.checked -> ts.text
                             installed && !needUpdate -> "已装 $localName，$installedHint"
                             else -> missingHint
@@ -1850,7 +1852,7 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                             } else ToolInstaller.downloadAndInstall(ctx, tool)
                         }
                     }, discarded = { ToolInstaller.state.remove(tool.id) })
-                    ToolDetails(tool, title, if (installed) localName else "", ts)
+                    ToolDetails(tool, title, local, localName, ts.remote, block == null)
                 }
 
                 Section("车机工具") {
