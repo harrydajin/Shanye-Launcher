@@ -86,6 +86,59 @@ internal object EffectShaders {
             return (.005*a.x*abs(a.x)) * extent * (.84*fast+branch+trunk);
         }
 
+        // The wave travels across the crest. Refracted features shift along the
+        // tangent, not in the direction in which the phase advances.
+        vec2 swell(vec4 wave, float perspective, float exponent, float seconds) {
+            vec2 tangent = axis(wave.w);
+            vec2 travel = vec2(-tangent.y,tangent.x);
+            float depth = abs(dot(uv-.5,travel))*perspective;
+            float phase = seconds*wave.y + dot(uv,travel)*(wave.z+depth);
+            float height = sin(phase);
+            if (exponent != 1.) height = sign(height)*pow(abs(height),exponent);
+            return tangent * height * (wave.x*wave.x + depth);
+        }
+
+        // Use two scales of the supplied normal field. Current carries both in the
+        // same direction while short waves move relative to the long ones.
+        vec2 waterOffset(float seconds) {
+            vec2 tiling = vec2(aspect,a.w)*a.z;
+            vec2 travel = axis(b.x+TAU*.25)*b.y;
+            vec2 slow = uv*tiling + fract((travel+a.y)*tiling*seconds);
+            vec2 fine = uv*tiling*(4./3.) + fract((travel-a.y)*tiling*seconds);
+            vec2 slope;
+            float vertical;
+            if (frame.y > .5) {
+                vec3 primary = 2.*texture2D(auxiliary,slow).rgb-1.;
+                vec2 detail = 2.*texture2D(auxiliary,fine).rg-1.;
+                slope = primary.xy+detail;
+                vertical = primary.z;
+            } else {
+                // Missing maps still get a continuous tiled field at the authored speed.
+                vec2 p = TAU*slow;
+                vec2 q = TAU*fine;
+                slope = .35*sin(5.*p+sin(3.*q.yx))+.24*cos(7.*q+sin(4.*p.yx));
+                vertical = 1.;
+            }
+            float length2 = dot(slope,slope)+vertical*vertical;
+            // Foreshortening squeezes the ripple rows. Avoid displacing a distant
+            // reflection by several rows as the surface approaches the horizon.
+            slope.y *= mix(1.,inversesqrt(max(1.,a.w)),.65);
+            return slope * (a.x*a.x*inversesqrt(max(.0001,length2)));
+        }
+
+        vec4 sampleWater(vec2 offset, float weight) {
+            vec2 center = uv + offset*weight;
+            // Integrate the footprint of fine water detail. Dry pixels and calm
+            // surfaces keep the original sample. Never blur the whole backdrop.
+            float density = max(a.w,a.z);
+            float coverage = smoothstep(1.,3.,density)*smoothstep(.0,.04,abs(a.x))*weight;
+            if (coverage < .01) return sampleAt(center);
+            vec2 radius = frame.zw * vec2(.32,.41) * coverage;
+            vec2 crossRadius = vec2(radius.x,-radius.y);
+            return .25*(sampleAt(center-radius)+sampleAt(center+radius)
+                       +sampleAt(center-crossRadius)+sampleAt(center+crossRadius));
+        }
+
         vec2 warp(vec2 p, vec4 top, vec4 bottom) {
             return mix(mix(top.xy,top.zw,p.x),mix(bottom.xy,bottom.zw,p.x),p.y);
         }
@@ -124,28 +177,9 @@ internal object EffectShaders {
             if (op == MIX) {
                 result = mix(base,texture2D(auxiliary,tile(uv,auxUV)),frame.y);
             } else if (op == RIPPLE) {
-                // Compress the wave field along the viewing axis, but retain vertical motion.
-                // The ratio also affects the footprint: fourfold vertical tiling aliases on a thin lake.
-                float stretch = mix(1.0,sqrt(max(1.0,a.w)),smoothstep(.7,1.0,a.z));
-                vec2 q = uv * vec2(1.0,a.w/stretch) / a.z + axis(b.x+1.5707963)*b.y*t;
-                if (frame.y > 0.5) {
-                    // Two independently scrolling samples from the package normal map.
-                    vec2 wind = vec2(t*a.y);
-                    vec2 n1 = texture2D(auxiliary,fract(q+wind)).rg;
-                    vec2 n2 = texture2D(auxiliary,fract(q*1.63-wind.yx)).rg;
-                    vec2 wave = (n1+n2-1.0)*vec2(1.0,stretch/max(1.0,a.w));
-                    // A reflected layer is already mirrored on screen. Limit distortion of fine
-                    // vertical lines without reducing detail on open water.
-                    float displacement = frame.y > 1.5 ? .036 : .135;
-                    displacement *= 1.0-.27*smoothstep(1.0,2.0,stretch);
-                    result = sampleAt(uv + wave*a.x*mask*displacement);
-                } else {
-                    float phase = t * a.y * 36.0;
-                    float r = q.y*36.0 + phase + 1.6*sin(q.x*18.0 - phase*.6);
-                    float s = q.y*57.0 - phase*.8 + 2.5*sin(q.x*11.0 + phase);
-                    vec2 displacement = vec2(cos(r)+.42*sin(s),sin(s)+.38*cos(r));
-                    result = sampleAt(uv + displacement*a.x*mask*vec2(.039,.024));
-                }
+                vec2 offset = waterOffset(t);
+                if (c.x != 0.) offset += swell(c,0.,1.,t);
+                result = sampleWater(offset*amount,mask);
             } else if (op == GRADING) {
                 // The basic brightness/contrast pass pivots about middle grey. The extended
                 // controls apply a gentler gain before vibrance and display gamma.
@@ -187,11 +221,7 @@ internal object EffectShaders {
                 result.a = alpha + base.a*(1.0-alpha);
                 result.rgb = mix(base.rgb,color,alpha/max(result.a,.001));
             } else if (op == WAVES) {
-                vec2 n = axis(a.w+1.5707963);
-                float u = dot(n,uv);
-                // Wave and shake speeds are radians/second. Flow is cycles/second.
-                float crest = u*(a.z+b.x*u) + t*a.y;
-                result = sampleAt(uv + n*(sin(crest)+.25*sin(2.0*crest))*.021*a.x*mask);
+                result = sampleAt(uv + (mask*amount)*swell(a,b.x,b.y,t));
             } else if (op == FLOW) {
                 // A neutral RG field is (128,128). Crossfade wrapped phases to avoid a reset jump.
                 vec2 flow = (texture2D(region,uv).rg*255.0-128.0)/127.0;

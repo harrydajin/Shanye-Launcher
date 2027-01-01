@@ -27,6 +27,7 @@ internal class EffectPipeline(private val quad: FloatBuffer) {
     private var shape = -1
     private var skyTop = -1
     private var skyBottom = -1
+    private val waterSampler = IntArray(1)
     private var lighting = false
     var passes = 0
         private set
@@ -47,6 +48,13 @@ internal class EffectPipeline(private val quad: FloatBuffer) {
             return
         }
         fun loc(name: String) = GL.glGetUniformLocation(program,name)
+        // Tile only the water normal. Its edge texels must filter across the seam,
+        // without changing the clamp mode of shared images, masks or framebuffers.
+        GL.glGenSamplers(1,waterSampler,0)
+        GL.glSamplerParameteri(waterSampler[0],GL.GL_TEXTURE_MIN_FILTER,GL.GL_LINEAR)
+        GL.glSamplerParameteri(waterSampler[0],GL.GL_TEXTURE_MAG_FILTER,GL.GL_LINEAR)
+        GL.glSamplerParameteri(waterSampler[0],GL.GL_TEXTURE_WRAP_S,GL.GL_REPEAT)
+        GL.glSamplerParameteri(waterSampler[0],GL.GL_TEXTURE_WRAP_T,GL.GL_REPEAT)
         vertex = GL.glGetAttribLocation(program,"vertex")
         op = loc("op")
         stage = loc("stage")
@@ -120,7 +128,19 @@ internal class EffectPipeline(private val quad: FloatBuffer) {
             GL.glUniform4f(inputPt,x,y,age,touch)
             GL.glUniform2f(tilt,tiltX,tiltY)
             GL.glUniform1f(aspect,(width.toFloat()/height.coerceAtLeast(1)).coerceIn(.01f,100f))
-            var reflected = false
+            // Multiple refractions on one layer amplify shimmer. Limit their combined
+            // RMS displacement, while a single ripple or a lone wave keeps its gain.
+            var ripples = 0
+            var waves = 0
+            for (i in steps.indices) {
+                val fx = steps[i].effect
+                if (fx.kind != SceneEffect.Kind.RIPPLE && fx.kind != SceneEffect.Kind.WAVES) continue
+                if (fx.window?.active(hour) == false || fx.a[0] == 0f ||
+                    fx.enabledKey.isNotEmpty() && !properties.optBoolean(fx.enabledKey,true)) continue
+                if (fx.kind == SceneEffect.Kind.WAVES) waves++ else ripples++
+            }
+            val waterGain = if (waves == 0 || ripples == 0) 1f else 1f/kotlin.math.sqrt((waves+ripples).toFloat())
+            var packedWave: SceneEffect? = null
             for (i in steps.indices) {
                 val step = steps[i]
                 val fx = step.effect
@@ -138,11 +158,21 @@ internal class EffectPipeline(private val quad: FloatBuffer) {
                     input = second
                     continue
                 }
-                if (fx.kind == SceneEffect.Kind.REFLECT) reflected = true
+                // A packed water mask displaces the original image once. Avoid filtering
+                // the reflection twice, but allow independent wave/ripple switches.
+                if (fx.kind == SceneEffect.Kind.WAVES && fx.greenMask) {
+                    val next = steps.getOrNull(i+1)
+                    if (next != null && next.mask == step.mask && next.effect.greenMask &&
+                        next.effect.kind == SceneEffect.Kind.RIPPLE && next.effect.window?.active(hour) != false &&
+                        (next.effect.enabledKey.isEmpty() || properties.optBoolean(next.effect.enabledKey,true))) {
+                        packedWave = fx
+                        continue
+                    }
+                }
                 GL.glUniform1i(op,fx.kind.ordinal)
                 GL.glUniform4fv(a,1,fx.a,0)
                 GL.glUniform4fv(b,1,fx.b,0)
-                GL.glUniform4fv(c,1,fx.c,0)
+                GL.glUniform4fv(c,1,packedWave?.a ?: fx.c,0)
                 fx.cloudField?.let { GL.glUniform4fv(weather,1,it,0) }
                 fx.cloudShape?.let {
                     GL.glUniform4fv(shape,1,it,0)
@@ -160,14 +190,29 @@ internal class EffectPipeline(private val quad: FloatBuffer) {
                 }
                 val value = if (fx.amountKey.isEmpty()) fx.a[0] else
                     properties.optDouble(fx.amountKey,fx.a[0].toDouble()).toFloat().coerceIn(0f,1f)
-                GL.glUniform1f(amount,if (fx.kind == SceneEffect.Kind.CLOUDS) fx.exponent else value)
+                GL.glUniform1f(amount,when (fx.kind) {
+                    SceneEffect.Kind.CLOUDS -> fx.exponent
+                    // Packed waves share one sample footprint rather than filtering in sequence.
+                    SceneEffect.Kind.RIPPLE -> if (packedWave != null) kotlin.math.sqrt(waterGain) else waterGain
+                    SceneEffect.Kind.WAVES -> waterGain
+                    else -> value
+                })
+                packedWave = null
                 GL.glUniform1i(masked,if (step.mask == 0) 0 else if (fx.greenMask) 2 else 1)
                 // Always bind a complete, non-aliased texture, including on unmasked branch passes.
                 bind(2,if (step.mask == 0) input else step.mask)
                 input = when (fx.kind) {
-                    SceneEffect.Kind.RIPPLE, SceneEffect.Kind.FLOW -> draw(input,buffers.next(input),0,t,
-                        when { step.auxiliary == 0 -> 0f; reflected -> 2f; else -> 1f },
-                        if (step.auxiliary == 0) input else step.auxiliary)
+                    SceneEffect.Kind.RIPPLE, SceneEffect.Kind.FLOW -> {
+                        val mapped = step.auxiliary != 0
+                        val repeat = mapped && fx.kind == SceneEffect.Kind.RIPPLE
+                        if (repeat) GL.glBindSampler(1,waterSampler[0])
+                        try {
+                            draw(input,buffers.next(input),0,t,if (mapped) 1f else 0f,
+                                if (mapped) step.auxiliary else input)
+                        } finally {
+                            if (repeat) GL.glBindSampler(1,0)
+                        }
+                    }
                     SceneEffect.Kind.MIX -> draw(input,buffers.next(input),0,t,mix,second)
                     SceneEffect.Kind.BLUR -> {
                         val horizontal = draw(input,buffers.next(input),0,t)
@@ -195,6 +240,8 @@ internal class EffectPipeline(private val quad: FloatBuffer) {
 
     fun release() {
         buffers.release()
+        if (waterSampler[0] != 0) GL.glDeleteSamplers(1,waterSampler,0)
+        waterSampler[0] = 0
         if (program != 0) GL.glDeleteProgram(program)
         program = 0
         passes = 0

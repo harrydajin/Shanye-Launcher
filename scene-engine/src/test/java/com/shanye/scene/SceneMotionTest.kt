@@ -73,6 +73,24 @@ class SceneMotionTest {
         }
     }
 
+    @Test fun packedRipplesBindWaterNormalInsteadOfFoliageOrCloudNoise() {
+        fun pass(extra: String) = SceneEffect.steps(JSONObject(
+            """{"file":"effects/sixth_motion/effect.json",
+                "passes":[{"textures":[null,"watermask","wind"$extra],
+                "constantshadervalues":{"treestrength":0.3,"wavestrength":0.1,"ripplestrength":0.07,
+                    "rippleratio":3,"ripplescale":2.5,"rippledirection":1.2,
+                    "rippleanimspeed":0.07,"ripplescrollspeed":0.12}}]}"""))
+        val steps = pass(""","maps/water","clouds"""")
+        assertNull(steps[0].auxiliaryMap)
+        assertNull(steps[1].auxiliaryMap)
+        assertEquals("materials/maps/water.tex",steps[2].auxiliaryMap)
+        assertEquals("materials/watermask.tex",steps[2].mask)
+        assertArrayEquals(floatArrayOf(.07f,.0049f,2.5f,3f),steps[2].a,.00001f)
+        assertArrayEquals(floatArrayOf(1.2f,.0144f,0f,0f),steps[2].b,.00001f)
+        assertNull(pass("").last().auxiliaryMap)
+        assertNull(pass(",null").last().auxiliaryMap)
+    }
+
     @Test fun packedAndSeparateTreesUseTheSameWindControls() {
         fun effect(path: String, params: String) = SceneEffect.steps(JSONObject(
             """{"file":"effects/$path/effect.json","passes":[{"textures":[null,"tree"],

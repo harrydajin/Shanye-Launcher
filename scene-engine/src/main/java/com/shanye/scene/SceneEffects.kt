@@ -62,8 +62,13 @@ internal data class SceneEffect(
                     val dst = name.substringAfter(':')
                     parameters.opt(prefix+src)?.let { constants.put(dst,it) }
                 }
-                val pass = JSONObject().put("constantshadervalues",constants)
-                    .put("textures",org.json.JSONArray().put(JSONObject.NULL).put(mask))
+                val maps = org.json.JSONArray().put(JSONObject.NULL).put(mask)
+                // Packed scenes reserve slot 2 for foliage noise and slot 3 for water.
+                // A standalone ripple pass expects its normal map in slot 2.
+                if (prefix == "ripple") {
+                    (first.optJSONArray("textures")?.opt(3) as? String)?.let { maps.put(it) }
+                }
+                val pass = JSONObject().put("constantshadervalues",constants).put("textures",maps)
                 val node = JSONObject().put("file","effects/$kind/effect.json")
                     .put("passes",org.json.JSONArray().put(pass))
                 effect.opt("visible")?.let { node.put("visible",it) }
@@ -156,7 +161,8 @@ internal data class SceneEffect(
                         p.n("scale",1f,.02f,10f),p.n("ratio",1f,.05f,12f)),
                     vec(p.n("scrolldirection",0f),rippleRate("scrollspeed",0f)),auxiliaryMap = mask(0,2))
                 "waterwaves" -> SceneEffect(Kind.WAVES,mask(),
-                    vec(strength,p.n("speed",5f),p.n("scale",200f,-1024f,1024f),p.n("direction",0f)),vec(p.n("perspective",0f)))
+                    vec(strength.coerceIn(-.5f,.5f),p.n("speed",5f),p.n("scale",200f,-1024f,1024f),p.n("direction",0f)),
+                    vec(p.n("perspective",0f),p.n("exponent",1f,.01f,8f)))
                 "waterflow" -> SceneEffect(Kind.FLOW,mask() ?: return null,
                     vec(strength,p.n("speed",.02f),p.n("phasescale",1f)),auxiliaryMap = mask(0,2))
                 "foliagesway","sway" -> SceneEffect(Kind.FOLIAGE,mask(),

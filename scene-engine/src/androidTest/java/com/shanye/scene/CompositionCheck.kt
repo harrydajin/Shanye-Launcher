@@ -38,6 +38,14 @@ internal object CompositionCheck {
             entries["star.json"] = """{"emitter":[{"rate":4,"distancemax":"0 0 0"}],
                 "maxcount":1,"starttime":2,"initializer":[{"name":"sizerandom","min":2,"max":2}]}""".toByteArray()
         }
+        if (objects?.contains("sixth_motion") == true) {
+            entries["materials/shore.tex"] = tex(0,ByteArray(64) {
+                if (it % 4 == 3 || it % 4 == 1 && it / 4 % 4 >= 2) -1 else 0
+            })
+            entries["materials/normal.tex"] = tex(0,ByteArray(64) {
+                if (it % 4 == 0) 127 else -1
+            })
+        }
         if (objects?.contains("flag.mdl") == true) {
             val model = buffer(256).put("MDLV0013\u0000".toByteArray()).putInt(9).putInt(1).putInt(1)
             model.put("plain.json\u0000".toByteArray()).putInt(0).putInt(60)
@@ -168,6 +176,32 @@ internal object CompositionCheck {
                 if (i%128 >= 88 && diff(active) >= 5) changed++
             }
             check(changed > 10) { "No surface ripple" }
+
+            // An upward normal and a horizontal travelling wave both displace
+            // the horizontal colour edge. Only the green half of the mask is wet.
+            fixture(file,"""{"image":"base.json","effects":[{"file":"effects/sixth_motion/effect.json",
+                "passes":[{"textures":[null,"shore",null,"normal"],"constantshadervalues":{
+                "wavestrength":0.21,"wavedirection":1.5707963,"wavespeed":1,"wavescale":0,
+                "ripplestrength":0.19,"ripplescale":1}}]}]}""")
+            renderer.load(file)
+            now += 1571
+            fun edge(wave: Boolean, ripple: Boolean): Int {
+                renderer.applyControls(mapOf("@waves" to (if (wave) 1 else 0),"@water" to (if (ripple) 1 else 0)))
+                val data = render()
+                check(renderer.effectPasses == if (wave || ripple) 1 else 0) { "Unexpected water pass count" }
+                fun value(x: Int) = data.get(4*(64*128+x)).toInt() and 255
+                check(kotlin.math.abs(value(16)-value(32)) <= 2)
+                // Positive v samples the darker half of the white-to-grey test texture.
+                return value(16)-value(96)
+            }
+            val none = edge(false,false)
+            val waves = edge(true,false)
+            val ripples = edge(false,true)
+            val together = edge(true,true)
+            check(kotlin.math.abs(none)<=2 && waves>8 && ripples>8 && together>maxOf(waves,ripples)+5) {
+                "Unexpected water displacements $none / $waves / $ripples / $together"
+            }
+            renderer.applyControls(emptyMap())
 
             fixture(file,surface,""""bloom":true,"bloomthreshold":0.6,"bloomtint":"1 0 0","bloomstrength":2,""")
             renderer.load(file)
