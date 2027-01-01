@@ -56,7 +56,7 @@
       </div>
       <div class="specs">
         <span><svg><use href="#android"/></svg>Android 8.0+</span>
-        <span><svg><use href="#shield"/></svg>无需 Root</span>
+        <span><svg><use href="#shield"/></svg><button data-open="rights" aria-haspopup="dialog">基础功能无需 Root</button></span>
         <span><svg><use href="#offline"/></svg>支持离线</span>
       </div>
     </div>
@@ -125,6 +125,7 @@
     <div class="help"><h2>常见问题</h2><a href="https://github.com/harrydajin/Shanye-Launcher/issues" target="_blank" rel="noopener">反馈问题</a></div>
     <div class="faq-list">
       <details><summary>我的车机可以安装吗？</summary><p>请在车机系统设置中确认 Android 版本为 8.0 或以上，并且允许安装第三方 APK。部分车机限制更换默认桌面。动态壁纸还需系统动态壁纸服务和 OpenGL ES 3.0。<a href="https://cnb.cool/shanye-launcher/Shanye-Launcher/-/blob/main/docs/车机兼容性.md">查看兼容性对照表</a></p></details>
+      <details><summary>没有 Root，哪些功能会受限？</summary><p>应用分类、卡片布局、全屏打开应用和常用导航入口都能用。强制结束后台应用、添加系统小部件等需要 Root。应用容器和分屏还取决于车机系统。<button data-open="rights">查看权限说明</button></p></details>
       <details><summary>安装后需要登录账号或配置服务器吗？</summary><p>桌面布局、应用管理和本地语音等基础功能无需账号，也可离线使用。要使用在线 AI 等服务，可在「云端服务」中配置地址，是否需要登录由所接入的服务器决定。</p></details>
       <details><summary>语音应该下载哪个版本？</summary><p>不清楚车机架构时选通用版，合集已包含它。只安装一个语音包，预留约 600 MB 空间，授予麦克风权限，看到「待命就绪」后说「你好小野」。<button data-open="more">查看各架构版本</button></p></details>
       <details><summary>已有旧版本，怎样保留桌面布局？</summary><p>先在「设置 → 关于桌面 → 配置」导出配置。同签名版本可直接覆盖安装，建议先更新桌面。遇到签名冲突时，请先确认有备份且能回到原厂桌面，避免直接卸载。</p></details>
@@ -139,6 +140,18 @@
   <a href="https://github.com/harrydajin/Shanye-Launcher/blob/main/LICENSE">源代码许可</a>
   <button data-open="notes">更新日志</button>
 </div></footer>
+<dialog id="rights" aria-labelledby="rights-title">
+  <button class="close" aria-label="关闭"><svg><use href="#close"/></svg></button>
+  <h2 id="rights-title">哪些功能需要 Root？</h2>
+  <h3>不授权也能用</h3>
+  <p>首次打开可选「暂不开启」。调整桌面布局、整理应用、全屏启动应用、打开地图都能用。离线语音需要麦克风权限，灵动岛需要悬浮窗权限。</p>
+  <h3>取决于车机系统</h3>
+  <p>桌面会先检测能否直接使用应用容器，检测不通过时需要 Root，也可以继续全屏打开应用。分屏、自由窗口和默认桌面还受系统限制。</p>
+  <h3>当前版本需要 Root</h3>
+  <p>强制结束后台应用、添加 Android 系统小部件、停用预装应用，以及读取百度地图汽车版的红绿灯数据。</p>
+  <p>高德原生多路线预览还要求车机版 9.5.0.600013 在前台。没有 Root 时可以核对目的地，配置地理服务后可查看在线路线示意。</p>
+  <a href="https://cnb.cool/shanye-launcher/Shanye-Launcher/-/blob/main/docs/车机兼容性.md" target="_blank" rel="noopener">查看完整兼容性对照表</a>
+</dialog>
 <dialog id="notes" aria-labelledby="notes-title">
   <button class="close" aria-label="关闭"><svg><use href="#close"/></svg></button>
   <h2 id="notes-title">更新日志 <span data-tag></span></h2>

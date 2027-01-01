@@ -47,6 +47,10 @@ h1{font-size:clamp(4rem,6.1vw,5.65rem);letter-spacing:.045em;line-height:1.2;fon
 .actions small{display:block;margin-top:1px;color:#d1e1f6;font-size:.8rem;font-weight:400;letter-spacing:.015em}
 .primary small{color:#e6f4ff}
 .specs{gap:15px;margin-top:25px;color:#c4d1e4;font-size:.9rem;font-weight:450}
+.specs button{font:inherit;text-decoration:underline dotted #bcd2eb91;text-underline-offset:5px}
+#rights h3{margin-top:17px;color:#a1cfff}
+#rights p{margin:4px 0 12px}
+#rights a{display:inline-block;margin-top:5px}
 .specs span{gap:7px;white-space:nowrap}
 .specs span+span:before{content:"";height:12px;border-left:1px solid #b7d3fd4f;margin-right:8px}
 .specs svg{width:17px;height:17px;color:#bcd2eb}
@@ -164,6 +168,15 @@ dialog p{font-size:.95rem;margin-bottom:10px}
   summary{font-size:1rem}dialog{padding:22px 18px}dialog h2{font-size:1.3rem;margin-bottom:16px}dialog .close,#viewer .close{right:10px;top:10px}
   #more .source{top:-22px}#more [data-list] a{gap:7px;font-size:.875rem}#more [data-list] small{font-size:.8rem}
   .caption{padding:6px 14px;gap:17px}.caption span{font-size:.83rem}#viewer .close{width:32px;height:32px}
+}
+@media (min-width:801px) and (max-width:1020px), (max-width:480px){
+  .specs{gap:10px}.specs span+span:before{margin-right:5px}.specs span+span svg{display:none}
+}
+@media (max-width:410px){
+  .specs svg{display:none}.specs{gap:7px;font-size:.8rem}
+}
+@media (max-width:355px){
+  .specs span:last-child{display:none}
 }
 @media(max-width:380px){
   .bar,.repos{gap:7px}.repos:before,.repos svg,.actions svg{display:none}.specs svg{display:none}.actions a{min-width:0;flex:1;text-align:center}.heading>a svg{display:none}.source button{padding:0 8px}.brand{font-size:.96rem}
