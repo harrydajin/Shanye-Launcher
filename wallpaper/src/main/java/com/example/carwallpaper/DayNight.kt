@@ -59,7 +59,6 @@ object DayNight {
     fun canonical(ctx: Context, path: String): String {
         val p = path.trim()
         if (p.isEmpty()) return ""
-        if (MtFujiScene.isMtFuji(p)) return MtFujiScene.PATH
         if (p.startsWith("special:")) return p
         if (p.startsWith("/")) return File(p).absolutePath
         return SceneStore.resolveFile(ctx, p)?.absolutePath ?: p
@@ -68,6 +67,7 @@ object DayNight {
     fun isAvailable(ctx: Context, path: String): Boolean {
         val key = canonical(ctx, path)
         if (key.isEmpty()) return false
+        if (key == LakeScene.PATH) return true
         if (MtFujiScene.isMtFuji(key)) return MtFujiScene.isInstalled(ctx)
         if (key.startsWith("special:")) return false
         val f = File(key)
@@ -81,7 +81,7 @@ object DayNight {
      */
     fun supportsNative(ctx: Context, path: String): Boolean {
         val key = canonical(ctx, path)
-        if (MtFujiScene.isMtFuji(key)) return true
+        if (LakeScene.isLandscape(key)) return true
         val f = File(key)
         if (!f.isFile || f.length() <= 1024) return false
         if (SceneStore.isCloudFile(f) && SceneStore.cloudSupportsNative(ctx, f)) return true
@@ -229,8 +229,8 @@ object DayNight {
      * 解析当前实际应显示的壁纸：幻灯片播放开启且播放列表有可用项时由幻灯片接管，
      * 否则回退到「生效区」的单张/日夜方案；日夜总开关关闭时固定显示日间主壁纸。
      */
-    fun resolveActive(ctx: Context, nowMs: Long): ActiveScene? {
-        if (!SceneStore.isEnabled(ctx)) return null
+    fun resolveActive(ctx: Context, nowMs: Long, systemPreview: Boolean = false): ActiveScene? {
+        if (!systemPreview && !SceneStore.isEnabled(ctx)) return null
         val slide = runCatching { WallpaperSlideshow.resolve(ctx, nowMs) }.getOrNull()
         if (slide != null) {
             val base = runCatching { SceneStore.currentKey(ctx) }.getOrNull()
@@ -246,7 +246,6 @@ object DayNight {
                 slot = slide.slot,
             )
         }
-        if (!SceneStore.hasValidSelection(ctx)) return null
         val base = runCatching { SceneStore.currentKey(ctx) }.getOrNull() ?: return null
         val plan = planFor(ctx, base)
         if (!SceneClock.followSystem(ctx)) {
@@ -341,14 +340,16 @@ object DayNight {
 
     fun titleFor(ctx: Context, path: String): String {
         val key = canonical(ctx, path)
+        if (key == LakeScene.PATH) return LakeScene.TITLE
         if (MtFujiScene.isMtFuji(key)) return MtFujiScene.TITLE
         val f = File(key)
         return if (f.isFile) SceneStore.localTitle(ctx, f) else key
     }
 
-    /** 可选壁纸列表：已安装的 Mt. Fuji + 所有本地场景 */
+    /** 可选壁纸列表包含内置风景、已安装的富士山和本地场景。 */
     fun availableChoices(ctx: Context): List<Pair<String, String>> {
         val out = ArrayList<Pair<String, String>>()
+        out.add(LakeScene.TITLE to LakeScene.PATH)
         if (MtFujiScene.isInstalled(ctx)) {
             out.add(MtFujiScene.TITLE to MtFujiScene.PATH)
         }

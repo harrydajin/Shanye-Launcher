@@ -174,7 +174,15 @@ class MountainWallpaperService : WallpaperService() {
 
         private var loadedPath: String? = null
         private var loadedStamp: Pair<Long, Long>? = null
-        private var loadedMtFuji = false
+        private var loadedLandscape = false
+        private var lake: LakeRenderer? = null
+        private val landscapeTag get() = if (lake != null) "lake" else "mtfuji"
+        private val landscapeReady get() = lake != null || (mtProgram != 0 && mtDayTex != 0)
+
+        private fun releaseLake() {
+            lake?.release()
+            lake = null
+        }
         // 包内暴露 car_night / car_time_of_day 属性的场景：由车机端按系统主题/日夜总开关驱动
         private var loadedCarNight = false
         private var loadedCarTime = false
@@ -429,15 +437,15 @@ class MountainWallpaperService : WallpaperService() {
                 if (!initEgl()) return
                 val appCtx = applicationContext
                 SceneStore.retireOldSamples(appCtx)
-                if (SceneStore.isEnabled(appCtx) &&
-                    (SceneStore.hasValidSelection(appCtx) || WallpaperSlideshow.hasPlayable(appCtx))
-                ) {
+                // 系统确认页可以预览默认场景，确认前不改动桌面开关。
+                val systemPreview = engine.isPreview
+                if (systemPreview || SceneStore.isEnabled(appCtx)) {
                     val initialKey = runCatching {
-                        DayNight.resolveActive(appCtx, System.currentTimeMillis())?.path
+                        DayNight.resolveActive(appCtx, System.currentTimeMillis(), systemPreview)?.path
                             ?: SceneStore.currentKey(appCtx)
-                    }.getOrElse { MtFujiScene.PATH }
-                    if (MtFujiScene.isMtFuji(initialKey)) {
-                        loadMtFuji(appCtx, initialKey)
+                    }.getOrElse { SceneStore.DEFAULT_SCENE }
+                    if (LakeScene.isLandscape(initialKey)) {
+                        loadLandscape(appCtx, initialKey)
                     } else if (VideoWallpaper.isVideoPath(initialKey)) {
                         loadVideo(File(initialKey))
                     } else {
@@ -477,7 +485,7 @@ class MountainWallpaperService : WallpaperService() {
                             FrameHub.clear()
                             createMirrorSurface(mirrorW, width, height)
                         }
-                        if (loadedMtFuji) {
+                        if (loadedLandscape) {
                             mtDirty = true
                         } else {
                             recreateTarget(width, height)
@@ -488,7 +496,7 @@ class MountainWallpaperService : WallpaperService() {
                         }
                     }
                     val now = System.currentTimeMillis()
-                    val enabledNow = SceneStore.isEnabled(appCtx)
+                    val enabledNow = systemPreview || SceneStore.isEnabled(appCtx)
                     if (lastMusicEnabled != enabledNow) {
                         val prev = lastMusicEnabled
                         lastMusicEnabled = enabledNow
@@ -522,7 +530,7 @@ class MountainWallpaperService : WallpaperService() {
                         applyMirrorRuntimeConfig(FrostConfigStore.get(appCtx), now)
                     }
                     // 关闭「启用壁纸」后不再使用任何壁纸：暂停渲染，等重新启用并选好壁纸再恢复
-                    if (!enabledNow || (!loadedMtFuji && loadedPath == null)) {
+                    if (!enabledNow || (!loadedLandscape && loadedPath == null)) {
                         cancelPendingMirrorPbo()
                         WallpaperPerfMonitor.pause()
                         syncVideoPlayback(false)
@@ -536,15 +544,15 @@ class MountainWallpaperService : WallpaperService() {
                         syncVideoPlayback(true)
                     }
 
-                    if (loadedMtFuji) {
-                        updateMtFujiState(appCtx, now)
+                    if (loadedLandscape) {
+                        lake?.update(now) ?: updateMtFujiState(appCtx, now)
                         // 壁纸切换过渡（来自/前往其他壁纸）同样走统一交叉淡化计时
                         if (transStartElapsed > 0L || timeCrossActive) updateTransitionAlpha()
-                        drawMtFuji(now)
-                        maybePublishMtFujiMirror(now)
+                        drawLandscape(now)
+                        maybePublishLandscapeMirror(now)
                         mtDirty = false
                         frames++
-                        WallpaperPerfMonitor.onFrame("mtfuji", width, height)
+                        WallpaperPerfMonitor.onFrame(landscapeTag, width, height)
                         frameIdleWait(frameStart, MT_FRAME_MS)
                         continue
                     }
@@ -581,7 +589,7 @@ class MountainWallpaperService : WallpaperService() {
                     var directVideo = false
                     // 通用场景稳态直出：无切换过渡、无调色时，场景渲染器 直接画到窗口表面并 swap，
                     // 跳过 pbuffer 拷贝和全屏合成 shader；只有需要发布磨砂镜像的帧才把窗口画面拷回纹理。
-                    var directScene = !loadedVideo && !loadedMtFuji && loadedPath != null && lib.ready &&
+                    var directScene = !loadedVideo && !loadedLandscape && loadedPath != null && lib.ready &&
                         transStartElapsed <= 0L && !timeCrossActive && transAlpha >= 0.999f &&
                         isNeutralGrade(g)
                     var directSceneMirrorDue = false
@@ -761,6 +769,7 @@ class MountainWallpaperService : WallpaperService() {
                 if (display != EGL14.EGL_NO_DISPLAY && context != EGL14.EGL_NO_CONTEXT) {
                     EGL14.eglMakeCurrent(display, windowSurface, windowSurface, context)
                     releaseVideoGl()
+                    releaseLake()
                     releaseMtFujiGl()
                 }
                 releaseScene()
@@ -1054,29 +1063,29 @@ class MountainWallpaperService : WallpaperService() {
             timeCrossKeys = FloatArray(0)
             timeCrossIndex = 0
             releaseTransitionOldMedia()
-            if (!loadedMtFuji && !genericFrameReady) {
+            if (!loadedLandscape && !genericFrameReady) {
                 transStartElapsed = 0L
                 transAlpha = 1f
                 return
             }
-            if (!loadedMtFuji && !loadedVideo && textureId == 0 && !genericDrawnDirect) {
+            if (!loadedLandscape && !loadedVideo && textureId == 0 && !genericDrawnDirect) {
                 transStartElapsed = 0L
                 transAlpha = 1f
                 return
             }
             val ok = runCatching {
-                if (loadedMtFuji) {
-                    // Mt.Fuji 直接画窗口、不维护 textureId：切走时用同一组贴图/效果
+                if (loadedLandscape) {
+                    // 内置风景直接画窗口、不维护 textureId：切走时用同一组贴图/效果
                     // 把当前画面渲染进过渡贴图，供新壁纸淡入。
                     if (!EGL14.eglMakeCurrent(display, windowSurface, windowSurface, context)) {
                         return@runCatching false
                     }
-                    if (mtProgram == 0 || mtDayTex == 0) return@runCatching false
+                    if (!landscapeReady) return@runCatching false
                     ensureTransitionTexture()
-                    if (!bindMtFujiFbo(transFromTex)) return@runCatching false
+                    if (!bindLandscapeFbo(transFromTex)) return@runCatching false
                     GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, mtFbo)
                     GLES20.glViewport(0, 0, width, height)
-                    renderMtFujiScene(now)
+                    renderLandscape(now)
                     GLES20.glFlush()
                     GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
                     true
@@ -1136,7 +1145,7 @@ class MountainWallpaperService : WallpaperService() {
 
         /** 日夜主题强制切换时把场景当前帧拷入过渡贴图，供 1.5s 交叉淡化使用 */
         private fun captureSceneForTimeCrossfade(): Boolean {
-            if (!genericFrameReady || loadedVideo || loadedMtFuji || !lib.ready) return false
+            if (!genericFrameReady || loadedVideo || loadedLandscape || !lib.ready) return false
             return captureCurrentSceneToTransition()
         }
 
@@ -1481,11 +1490,12 @@ class MountainWallpaperService : WallpaperService() {
                     recreateTarget(width, height)
                     EGL14.eglMakeCurrent(display, windowSurface, windowSurface, context)
                 }
+                releaseLake()
                 lib.load(file)
                 lib.resize(width, height)
                 loadedPath = file.absolutePath
                 loadedStamp = file.lastModified() to file.length()
-                loadedMtFuji = false
+                loadedLandscape = false
                 WallpaperPerfMonitor.onEngineLoaded("scene")
                 val caps = SceneCapabilities.capabilities(file)
                 loadedCarNight = caps.supportsCarNight
@@ -1534,8 +1544,7 @@ class MountainWallpaperService : WallpaperService() {
                 brokenScene = file.absolutePath
                 brokenStamp = file.lastModified() to file.length()
                 val app = applicationContext
-                MtFujiScene.ensureSeeded(app)
-                if (MtFujiScene.isInstalled(app)) loadMtFuji(app,MtFujiScene.PATH)
+                loadLandscape(app, SceneStore.DEFAULT_SCENE)
             }
         }
 
@@ -1554,7 +1563,7 @@ class MountainWallpaperService : WallpaperService() {
             if (!ownsMusic()) return
             val title = musicTitle(appCtx)
             when {
-                loadedMtFuji -> WallpaperMusic.onNoMusicLoaded(appCtx, visible, title)
+                loadedLandscape -> WallpaperMusic.onNoMusicLoaded(appCtx, visible, title)
                 loadedVideo -> WallpaperMusic.onVideoLoaded(appCtx, videoHasAudioTrack, visible, title)
                 loadedPath != null -> {
                     val f = File(loadedPath!!)
@@ -1884,7 +1893,7 @@ class MountainWallpaperService : WallpaperService() {
         private fun loadVideo(file: File) {
             try {
                 genericFrameReady = false
-                loadedMtFuji = false
+                loadedLandscape = false
                 loadedVideo = false
                 loadedCarNight = false
                 loadedCarTime = false
@@ -1897,6 +1906,7 @@ class MountainWallpaperService : WallpaperService() {
                 // 但 SurfaceTexture 收不到帧（validate 链路失效），画面一直黑屏。
                 releaseVideoEngine()
                 EGL14.eglMakeCurrent(display, windowSurface, windowSurface, context)
+                releaseLake()
                 // 旧场景→新视频过渡期间保留旧场景资源，等过渡结束再 shutdown
                 if (lib.ready && !transOldScene) runCatching { lib.release() }
                 if (!initVideoGl()) {
@@ -2173,7 +2183,7 @@ class MountainWallpaperService : WallpaperService() {
             }
         }
 
-        private fun loadMtFuji(appCtx: Context, key: String) {
+        private fun loadLandscape(appCtx: Context, key: String) {
             releaseVideoEngine()
             loadedVideo = false
             loadedCarNight = false
@@ -2188,30 +2198,40 @@ class MountainWallpaperService : WallpaperService() {
                 if (lib.ready) {
                     runCatching { lib.release() }
                 }
-                if (mtProgram == 0) initMtFujiGl()
-                if (mtStarProgram == 0 || mtBirdProgram == 0) initMtFujiEffectsGl()
-                if (mtDayTex == 0) uploadMtFujiTextures(appCtx)
-                if (mtProgram == 0 || mtStarProgram == 0 || mtBirdProgram == 0 || mtDayTex == 0) {
-                    Log.e(TAG, "MtFuji resources unavailable")
-                    return
+                if (key == LakeScene.PATH) {
+                    val renderer = LakeRenderer(appCtx).apply {
+                        init()
+                        update(System.currentTimeMillis())
+                    }
+                    releaseLake()
+                    lake = renderer
+                } else {
+                    if (mtProgram == 0) initMtFujiGl()
+                    if (mtStarProgram == 0 || mtBirdProgram == 0) initMtFujiEffectsGl()
+                    if (mtDayTex == 0) uploadMtFujiTextures(appCtx)
+                    if (mtProgram == 0 || mtStarProgram == 0 || mtBirdProgram == 0 || mtDayTex == 0) {
+                        Log.e(TAG, "MtFuji resources unavailable")
+                        return
+                    }
+                    val target = MtFujiScene.weightsFor(MtFujiScene.phaseFor(appCtx, System.currentTimeMillis()))
+                    mtWeights = target.copyOf()
+                    mtFrom = target.copyOf()
+                    mtTarget = target.copyOf()
+                    mtAnimStart = 0L
+                    mtLastPoll = 0L
+                    mtDirty = true
+                    releaseLake()
                 }
-                val target = MtFujiScene.weightsFor(MtFujiScene.phaseFor(appCtx, System.currentTimeMillis()))
-                mtWeights = target.copyOf()
-                mtFrom = target.copyOf()
-                mtTarget = target.copyOf()
-                mtAnimStart = 0L
-                mtLastPoll = 0L
-                mtDirty = true
                 loadedPath = key
                 loadedStamp = null
-                loadedMtFuji = true
-                WallpaperPerfMonitor.onEngineLoaded("mtfuji")
+                loadedLandscape = true
+                WallpaperPerfMonitor.onEngineLoaded(landscapeTag)
                 if (ownsMusic()) {
                     WallpaperMusic.onNoMusicLoaded(applicationContext, visible, musicTitle(appCtx))
                 }
-                Log.i(TAG, "MtFuji loaded weights=${target.joinToString()}")
+                Log.i(TAG, "landscape loaded: $key")
             } catch (t: Throwable) {
-                Log.e(TAG, "loadMtFuji failed", t)
+                Log.e(TAG, "loadLandscape failed: $key", t)
                 if (ownsMusic()) WallpaperMusic.detach()
             }
         }
@@ -2412,8 +2432,8 @@ class MountainWallpaperService : WallpaperService() {
             return true
         }
 
-        /** 绑定 Mt.Fuji 过渡用 FBO 到指定共享纹理；纹理变化时重新挂接 */
-        private fun bindMtFujiFbo(tex: Int): Boolean {
+        /** 绑定内置风景过渡用 FBO 到指定共享纹理；纹理变化时重新挂接 */
+        private fun bindLandscapeFbo(tex: Int): Boolean {
             if (tex == 0) return false
             if (mtFbo == 0) {
                 val ids = IntArray(1)
@@ -2440,8 +2460,12 @@ class MountainWallpaperService : WallpaperService() {
         }
 
         /** 只负责画 Mt.Fuji 场景本身；调用方已绑定目标帧缓冲并设好上下文 */
-        private fun renderMtFujiScene(now: Long) {
-            GLES20.glViewport(0, 0, width, height)
+        private fun renderLandscape(now: Long, vw: Int = width, vh: Int = height) {
+            lake?.let {
+                it.draw(vw, vh, width.toFloat() / height)
+                return
+            }
+            GLES20.glViewport(0, 0, vw, vh)
             GLES20.glDisable(GLES20.GL_DEPTH_TEST)
             GLES20.glDisable(GLES20.GL_BLEND)
             GLES20.glDisable(GLES20.GL_CULL_FACE)
@@ -2468,12 +2492,12 @@ class MountainWallpaperService : WallpaperService() {
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
             GLES20.glDisableVertexAttribArray(mtAPos)
             GLES20.glDisableVertexAttribArray(mtAUv)
-            drawMtFujiEffects(now)
+            drawMtFujiEffects(now, vw, vh)
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
         }
 
-        /** 新 Mt.Fuji 已画进 textureId 后，在 compContext 里与过渡贴图的旧画面交叉淡化 */
-        private fun compositeMtFujiToWindow() {
+        /** 内置风景已画进 textureId 后，在 compContext 里与过渡贴图的旧画面交叉淡化 */
+        private fun compositeLandscapeToWindow() {
             if (!EGL14.eglMakeCurrent(display, windowSurface, windowSurface, compContext)) return
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
             GLES20.glViewport(0, 0, width, height)
@@ -2512,22 +2536,22 @@ class MountainWallpaperService : WallpaperService() {
             EGL14.eglSwapBuffers(display, windowSurface)
         }
 
-        private fun drawMtFuji(now: Long) {
+        private fun drawLandscape(now: Long) {
             val blending = transStartElapsed > 0L && transAlpha < 0.999f && transFromTex != 0
             EGL14.eglMakeCurrent(display, windowSurface, windowSurface, context)
             if (blending) {
                 if (textureId == 0) createCompositeTexture(width, height)
-                if (textureId != 0 && bindMtFujiFbo(textureId)) {
+                if (textureId != 0 && bindLandscapeFbo(textureId)) {
                     GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, mtFbo)
-                    renderMtFujiScene(now)
+                    renderLandscape(now)
                     GLES20.glFlush()
                     GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
-                    compositeMtFujiToWindow()
+                    compositeLandscapeToWindow()
                     return
                 }
             }
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
-            renderMtFujiScene(now)
+            renderLandscape(now)
             EGL14.eglSwapBuffers(display, windowSurface)
         }
 
@@ -2650,7 +2674,7 @@ class MountainWallpaperService : WallpaperService() {
             brokenStamp = null
             if (key == loadedPath) {
                 // 场景包/视频在磁盘上被替换（如内置包升级/云端重新下载）时原地重载
-                if (!loadedMtFuji) {
+                if (!loadedLandscape) {
                     val f = File(key)
                     val stamp = f.lastModified() to f.length()
                     if (loadedStamp != null && stamp != loadedStamp) {
@@ -2661,11 +2685,11 @@ class MountainWallpaperService : WallpaperService() {
                 return
             }
             Log.i(TAG, "scene changed -> $key (mode=${resolved.mode.key}, slot=${resolved.slot?.key ?: "-"})")
-            if (MtFujiScene.isMtFuji(key)) {
+            if (LakeScene.isLandscape(key)) {
                 captureTransitionFromCurrent(now)
-                loadMtFuji(appCtx, key)
+                loadLandscape(appCtx, key)
             } else if (VideoWallpaper.isVideoPath(key)) {
-                val wasScene = !loadedVideo && !loadedMtFuji
+                val wasScene = !loadedVideo && !loadedLandscape
                 captureTransitionFromCurrent(now)
                 transOldScene = transStartElapsed > 0L && wasScene && lib.ready
                 loadVideo(File(key))
@@ -2702,7 +2726,7 @@ class MountainWallpaperService : WallpaperService() {
 
         /** 昼夜过渡统一时长：调色、场景交叉淡化、Mt.Fuji 分层淡入都读共享配置 */
         private val DAY_NIGHT_MS = DayNightTransition.DURATION_MS.toFloat()
-        /** Mt. Fuji 动态层帧间隔（约 30fps） */
+        /** 内置风景动态层帧间隔（约 30fps） */
         private val MT_FRAME_MS = 33L
         /** 给桌面磨砂卡片的镜像帧发布间隔，由 FrostConfigStore.mirrorFps 控制 */
         private fun gradeDiffers(a: FloatArray, b: FloatArray): Boolean {
@@ -2876,45 +2900,16 @@ class MountainWallpaperService : WallpaperService() {
             queueMirrorReadback(preblurred, topDown = true)
         }
 
-        /** Mt.Fuji：用同一组三层贴图和当前昼夜权重，在低分辨率 pbuffer 上再画一次背景 */
-        private fun maybePublishMtFujiMirror(now: Long) {
+        /** 内置风景：用同一组贴图和当前昼夜权重，在低分辨率 pbuffer 上再画一次背景 */
+        private fun maybePublishLandscapeMirror(now: Long) {
             if (!canPublishMirror()) return
             val surf = mirrorSurface
-            if (mtProgram == 0 || mtDayTex == 0) return
+            if (!landscapeReady) return
             // 统一用 compContext：模糊 FBO 属于创建它的上下文，和普通场景镜像共享
             if (!EGL14.eglMakeCurrent(display, surf, surf, compContext)) return
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
-            GLES20.glViewport(0, 0, mirrorW, mirrorH)
-            GLES20.glDisable(GLES20.GL_DEPTH_TEST)
-            GLES20.glDisable(GLES20.GL_BLEND)
-            GLES20.glDisable(GLES20.GL_CULL_FACE)
-            GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
-            GLES20.glColorMask(true, true, true, true)
-            GLES20.glClearColor(0f, 0f, 0f, 1f)
-            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
-            GLES20.glUseProgram(mtProgram)
-            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, mtDayTex)
-            GLES20.glUniform1i(mtUDay, 0)
-            GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, mtSunsetTex)
-            GLES20.glUniform1i(mtUSunset, 1)
-            GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, mtNightTex)
-            GLES20.glUniform1i(mtUNight, 2)
-            GLES20.glUniform3f(mtUWeights, mtWeights[0], mtWeights[1], mtWeights[2])
-            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, mtQuadVbo)
-            GLES20.glEnableVertexAttribArray(mtAPos)
-            GLES20.glVertexAttribPointer(mtAPos, 2, GLES20.GL_FLOAT, false, 16, 0)
-            GLES20.glEnableVertexAttribArray(mtAUv)
-            GLES20.glVertexAttribPointer(mtAUv, 2, GLES20.GL_FLOAT, false, 16, 8)
-            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
-            GLES20.glDisableVertexAttribArray(mtAPos)
-            GLES20.glDisableVertexAttribArray(mtAUv)
-            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
-            // 关键：镜像帧也要画飞鸟与夜间星星，否则卡片下的模糊背景是静止的，
-            // 鸟从卡片位置经过时完全看不到。
-            drawMtFujiEffects(now, mirrorW, mirrorH)
+            // 与窗口共用当前帧的取景、光照和动画，卡片边缘不会错位。
+            renderLandscape(now, mirrorW, mirrorH)
             val preblurred = applyMirrorBlur()
             queueMirrorReadback(preblurred, topDown = false)
         }

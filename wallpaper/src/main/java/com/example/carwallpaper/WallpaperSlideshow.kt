@@ -596,9 +596,6 @@ object WallpaperSlideshow {
         return PlayState(if (manual) 0L else tick, slot, pool[index], "", if (manual) nowMs else start, history)
     }
 
-    fun hasPlayable(ctx: Context): Boolean =
-        runCatching { resolve(ctx, System.currentTimeMillis()) != null }.getOrDefault(false)
-
     private class PickCursor(
         val seed: Long,
         val salt: String,

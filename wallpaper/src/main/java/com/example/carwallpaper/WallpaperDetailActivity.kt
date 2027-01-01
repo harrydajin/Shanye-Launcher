@@ -42,6 +42,7 @@ import java.nio.ByteOrder
 class WallpaperDetailActivity : Activity() {
     private var previewView: ScenePreviewView? = null
     private var mtPreviewView: MtFujiPreviewView? = null
+    private var lakePreview: LakePreviewView? = null
     private var videoPreviewView: VideoPreviewView? = null
     private var scenePath: String = ""
     private var sceneTitle: String = ""
@@ -57,9 +58,9 @@ class WallpaperDetailActivity : Activity() {
 
         scenePath = intent.getStringExtra(EXTRA_PATH).orEmpty()
         sceneTitle = intent.getStringExtra(EXTRA_TITLE) ?: scenePath
-        val isMtFuji = MtFujiScene.isMtFuji(scenePath)
-        val file = if (isMtFuji) null else SceneStore.resolveFile(this, scenePath)
-        if (!isMtFuji && file == null) {
+        val landscape = LakeScene.isLandscape(scenePath)
+        val file = if (landscape) null else SceneStore.resolveFile(this, scenePath)
+        if (!landscape && file == null) {
             toast("场景文件不可用")
             finish()
             return
@@ -74,19 +75,20 @@ class WallpaperDetailActivity : Activity() {
                 .show()
             return
         }
-        WallpaperAudioSpectrum.requestPermissionIfNeeded(this)
+        if (!landscape) WallpaperAudioSpectrum.requestPermissionIfNeeded(this)
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
 
-        baseKey = if (isMtFuji) scenePath else file!!.absolutePath
+        baseKey = if (landscape) scenePath else file!!.absolutePath
         val now = System.currentTimeMillis()
         // 详情页始终预览当前点击的这张壁纸本身，不替换成方案里其他时段的壁纸
         val resolvedPreview = baseKey
         previewPath = resolvedPreview
-        val previewMtFuji = MtFujiScene.isMtFuji(previewPath)
-        val previewFile = if (previewMtFuji) null else {
-            SceneStore.resolveFile(this, previewPath) ?: file!!
-        }
-        if (previewMtFuji) {
+        val previewFile = if (landscape) null else file
+        if (previewPath == LakeScene.PATH) {
+            val lake = LakePreviewView(this)
+            lakePreview = lake
+            root.addView(lake, FrameLayout.LayoutParams(-1, -1))
+        } else if (landscape) {
             val sv = MtFujiPreviewView(this)
             mtPreviewView = sv
             root.addView(sv, FrameLayout.LayoutParams(-1, -1))
@@ -124,6 +126,7 @@ class WallpaperDetailActivity : Activity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        lakePreview?.let { top.addView(it.controls()) }
         previewView?.let { preview ->
             val options = TextView(this).apply {
                 text = "场景效果"
@@ -160,6 +163,7 @@ class WallpaperDetailActivity : Activity() {
         val masterOn = SceneClock.followSystem(this)
         val infoText = when {
             !masterOn -> "日夜已关闭 · 固定显示日间原画面"
+            lakePreview != null -> "时段仅供预览，使用后跟随桌面"
             planNow.mode == DayNight.Mode.SCHEDULE -> {
                 val slot = DayNight.resolveSlot(this, planNow, now)
                 val activePath = DayNight.activePathFor(this, baseKey, planNow, now)
@@ -217,7 +221,7 @@ class WallpaperDetailActivity : Activity() {
         if (scenePath.isBlank()) return
         val wasSlideshow = WallpaperSlideshow.config(this).enabled
         try {
-            if (MtFujiScene.isMtFuji(scenePath)) {
+            if (LakeScene.isLandscape(scenePath)) {
                 SceneStore.selectSpecial(this, scenePath, sceneTitle)
             } else if (scenePath.startsWith("/")) {
                 SceneStore.selectFile(this, File(scenePath), sceneTitle)
@@ -279,6 +283,7 @@ class WallpaperDetailActivity : Activity() {
         super.onResume()
         previewView?.setRendering(true)
         mtPreviewView?.setRendering(true)
+        lakePreview?.setRendering(true)
         videoPreviewView?.setRendering(true)
         if (pendingLiveConfirm && isOurServiceActive()) {
             pendingLiveConfirm = false
@@ -291,6 +296,7 @@ class WallpaperDetailActivity : Activity() {
     override fun onPause() {
         previewView?.setRendering(false)
         mtPreviewView?.setRendering(false)
+        lakePreview?.setRendering(false)
         videoPreviewView?.setRendering(false)
         super.onPause()
     }

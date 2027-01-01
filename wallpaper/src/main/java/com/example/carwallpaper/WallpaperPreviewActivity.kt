@@ -96,6 +96,8 @@ class WallpaperPreviewActivity : Activity() {
     private var loadedThemeMode: String? = null
     private var loadedFollowSystem: Boolean? = null
     private var pendingEnableSwitch = false
+    private var serviceActive = false
+    private val wallpaperActive get() = serviceActive && SceneStore.isEnabled(this)
     private var suppressSwitchCallback = false
     private lateinit var enableSwitch: Switch
     private lateinit var followSwitch: Switch
@@ -158,6 +160,7 @@ class WallpaperPreviewActivity : Activity() {
             setPadding(dp(14), dp(10), dp(14), dp(10))
         }
         root.addView(statusView)
+        serviceActive = isOurServiceActive()
         refreshStatus()
 
         val switches = LinearLayout(this).apply {
@@ -169,7 +172,7 @@ class WallpaperPreviewActivity : Activity() {
         val enableRow = buildSwitchRow(
             "启用壁纸",
             "关闭后使用桌面自己的壁纸",
-            SceneStore.isEnabled(this)
+            wallpaperActive
         ) { checked -> onEnableToggled(checked) }
         enableSwitch = enableRow.second
         switches.addView(enableRow.first, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -418,7 +421,7 @@ class WallpaperPreviewActivity : Activity() {
             .setSingleChoiceItems(options, if (available && SceneExtension.selected(this)) 1 else 0) { dialog, index ->
                 SceneExtension.select(this, index == 1 && SceneExtension.available(this))
                 dialog.dismiss()
-                toast("已切换场景内核，图片、视频和富士山不受影响")
+                toast("已切换场景内核，图片、视频和内置昼夜风景不受影响")
             }
             .setNegativeButton("取消", null).show()
     }
@@ -781,14 +784,15 @@ class WallpaperPreviewActivity : Activity() {
         super.onResume()
         localPicker.resumed()
         startUiTicker()
-        refreshStatus()
-        renderActiveZone()
-        if (pendingEnableSwitch && isOurServiceActive()) {
+        serviceActive = isOurServiceActive()
+        if (pendingEnableSwitch && serviceActive) {
             pendingEnableSwitch = false
             SceneStore.setEnabled(this, true)
             DesktopBridge.enableLive(this)
         }
         if (!pendingEnableSwitch) refreshSwitches()
+        refreshStatus()
+        renderActiveZone()
         if (entriesLoaded) {
             // 从预览页返回或桌面主题切换后，刷新缩略图（日夜切换方案的当前时段预览）和状态
             loadEntries()
@@ -879,7 +883,7 @@ class WallpaperPreviewActivity : Activity() {
 
     private fun refreshSwitches() {
         suppressSwitchCallback = true
-        enableSwitch.isChecked = SceneStore.isEnabled(this)
+        enableSwitch.isChecked = wallpaperActive
         followSwitch.isChecked = SceneClock.followSystem(this)
         suppressSwitchCallback = false
     }
@@ -896,16 +900,12 @@ class WallpaperPreviewActivity : Activity() {
             toast("已关闭山野壁纸，使用桌面自己的壁纸")
             return
         }
-        if (!SceneStore.hasValidSelection(this) && !WallpaperSlideshow.hasPlayable(this)) {
-            suppressSwitchCallback = true
-            enableSwitch.isChecked = false
-            suppressSwitchCallback = false
-            toast("请先选择一款壁纸，或把壁纸加入幻灯片播放列表")
-            return
-        }
-        if (isOurServiceActive()) {
+        serviceActive = isOurServiceActive()
+        if (serviceActive) {
             SceneStore.setEnabled(this, true)
             DesktopBridge.enableLive(this)
+            renderList()
+            renderCloudList()
             refreshStatus()
             renderActiveZone()
             toast("已启用山野壁纸")
@@ -1912,7 +1912,7 @@ class WallpaperPreviewActivity : Activity() {
 
     private fun selectBaseWallpaper(path: String, title: String) {
         when {
-            MtFujiScene.isMtFuji(path) -> SceneStore.selectSpecial(this, path, title)
+            LakeScene.isLandscape(path) -> SceneStore.selectSpecial(this, path, title)
             path.startsWith("/") -> SceneStore.selectFile(this, File(path), title)
             else -> SceneStore.selectAsset(this, SceneStore.normalizedAssetRel(path), title)
         }
@@ -2061,7 +2061,7 @@ class WallpaperPreviewActivity : Activity() {
         val target = if (native) WallpaperSlideshow.Lane.SHARED else requested
         when (WallpaperSlideshow.add(this, target, canonical)) {
             WallpaperSlideshow.AddResult.ADDED -> {
-                if (!SceneStore.hasValidSelection(this)) selectBaseWallpaper(canonical, title)
+                if (!SceneStore.hasExplicitSelection(this)) selectBaseWallpaper(canonical, title)
                 enableAfterUse()
                 val autoShift = native && requested != WallpaperSlideshow.Lane.SHARED
                 toast(
@@ -2150,14 +2150,19 @@ class WallpaperPreviewActivity : Activity() {
     }
 
     private fun refreshStatus() {
-        if (!SceneStore.isEnabled(this)) {
-            statusView.text = "已关闭山野壁纸，当前未使用壁纸，使用桌面自己的壁纸"
+        if (!wallpaperActive) {
+            statusView.text = when {
+                !serviceActive && SceneStore.selectedRel(this).isNullOrBlank() && !WallpaperSlideshow.config(this).enabled ->
+                    "默认壁纸「${LakeScene.TITLE}」已内置，打开「启用壁纸」并在系统中确认即可使用"
+                !serviceActive -> "打开「启用壁纸」并在系统中确认，即可使用山野壁纸"
+                else -> "山野壁纸已关闭，当前使用桌面自己的壁纸"
+            }
             return
         }
         val now = System.currentTimeMillis()
-        val cur = SceneStore.currentTitle(this)
-        val baseKey = runCatching { SceneStore.currentKey(this) }.getOrNull()
-        val plan = baseKey?.let { DayNight.planFor(this, it) } ?: DayNight.Plan(DayNight.Mode.LIGHTING)
+        val baseKey = SceneStore.currentKey(this)
+        val cur = SceneStore.currentTitle(this, baseKey)
+        val plan = DayNight.planFor(this, baseKey)
         val follow = SceneClock.followSystem(this)
         val cal = java.util.Calendar.getInstance()
         val hhmm = "%02d:%02d".format(
@@ -2199,7 +2204,7 @@ class WallpaperPreviewActivity : Activity() {
             SceneClock.THEME_DARK -> "跟随系统（夜间）"
             else -> "跟随系统（${SceneClock.phaseLabel(st?.solarElevation ?: 30f)}）"
         }
-        if (plan.mode == DayNight.Mode.SCHEDULE && baseKey != null) {
+        if (plan.mode == DayNight.Mode.SCHEDULE) {
             val slot = DayNight.resolveSlot(this, plan, now)
             val activePath = DayNight.activePathFor(this, baseKey, plan, now)
             val activeTitle = DayNight.titleFor(this, activePath)
@@ -2220,6 +2225,14 @@ class WallpaperPreviewActivity : Activity() {
             val app = applicationContext
             val loaded = ArrayList<Entry>()
             SceneStore.retireOldSamples(app)
+            runCatching {
+                val phase = LakeScene.current(app, System.currentTimeMillis()).dominant
+                loaded.add(Entry(
+                    LakeScene.TITLE, LakeScene.PATH, LakeScene.decode(app, phase, 4),
+                    "内置 · " + DayNight.modeBadge(app, LakeScene.PATH),
+                    category = SceneStore.categoryForPath(app, LakeScene.PATH)
+                ))
+            }.onFailure { android.util.Log.w("CarWallpaper", "Lake thumbnail", it) }
             if (MtFujiScene.isInstalled(app)) {
                 runCatching {
                     loaded.add(
@@ -2405,7 +2418,7 @@ class WallpaperPreviewActivity : Activity() {
     }
 
     private fun buildCard(e: Entry): View {
-        val selected = SceneStore.isEnabled(this) && isSelected(e.path)
+        val selected = wallpaperActive && isSelected(e.path)
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = roundBg(
@@ -2507,9 +2520,7 @@ class WallpaperPreviewActivity : Activity() {
                 return DayNight.canonical(this, active) == DayNight.canonical(this, path)
             }
         }
-        val sel = SceneStore.selectedRel(this) ?: return false
-        return path == sel ||
-            SceneStore.normalizedAssetRel(path) == SceneStore.normalizedAssetRel(sel)
+        return DayNight.canonical(this, path) == SceneStore.currentKey(this)
     }
 
     private fun openDetail(path: String, title: String) {
@@ -3049,6 +3060,7 @@ class WallpaperPreviewActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQ_LIVE) {
             val active = isOurServiceActive()
+            serviceActive = active
             if (active) {
                 SceneStore.setEnabled(this, true)
                 DesktopBridge.enableLive(this)

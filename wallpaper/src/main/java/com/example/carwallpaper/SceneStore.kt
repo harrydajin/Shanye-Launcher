@@ -4,18 +4,16 @@ import com.shanye.scene.SceneArchive
 
 import android.content.Context
 import android.net.Uri
-import android.util.Log
 import java.io.File
 import java.io.FileOutputStream
 
 /** 系统图片、视频及内置昼夜场景的选择和导入。 */
 object SceneStore {
-    private const val TAG = "CarWallpaper"
     const val PREFS = "wallpaper_scene"
     const val KEY_SCENE = "scene_file"
     const val KEY_TITLE = "scene_title"
     const val KEY_ENABLED = "wallpaper_enabled"
-    const val DEFAULT_ASSET = "wallpapers/mtfuji/day.jpg"
+    const val DEFAULT_SCENE = LakeScene.PATH
 
     /** 山野壁纸总开关：关闭后桌面使用自己的静态/主题壁纸 */
     fun isEnabled(ctx: Context): Boolean =
@@ -29,44 +27,36 @@ object SceneStore {
 
     fun isSpecialPath(path: String?): Boolean = path?.startsWith("special:") == true
 
-    /** 当前选择：特殊内置场景返回 special: 标识，其余统一解析成可读文件绝对路径 */
-    fun currentKey(ctx: Context): String {
-        val sp = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val v = sp.getString(KEY_SCENE, null)
-        if (!v.isNullOrEmpty() && (isSpecialPath(v) || (MediaFormat.isStandardMedia(v) || SceneArchive.isPackage(v)))) {
-            if (isSpecialPath(v)) return v
-            if (v.startsWith("/")) {
-                val f = File(v)
-                if (f.exists() && f.length() > 1024) return f.absolutePath
-            } else {
-                runCatching { return ensureAsset(ctx, normalizedAssetRel(v)).absolutePath }
-                    .onFailure { Log.w(TAG, "asset scene missing: $v") }
-            }
-        }
-        MtFujiScene.ensureSeeded(ctx)
-        if (MtFujiScene.isInstalled(ctx)) return MtFujiScene.PATH
-        return ensureAsset(ctx, DEFAULT_ASSET).absolutePath
+    /** 保留用户保存的选项。首次使用、文件暂不可用或选中项已删除时，直接播放内置栖湖。 */
+    internal fun resolveKey(saved: String?, resolve: (String) -> String?): String {
+        if (saved.isNullOrBlank() || saved == DEFAULT_SCENE) return DEFAULT_SCENE
+        return resolve(saved) ?: DEFAULT_SCENE
+    }
+
+    fun currentKey(ctx: Context): String = resolveKey(selectedRel(ctx)) { path ->
+        if (isSpecialPath(path)) path.takeIf { DayNight.isAvailable(ctx, it) }
+        else resolveFile(ctx, path)?.absolutePath
     }
 
     fun currentFile(ctx: Context): File {
-        val sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val v = sp.getString(KEY_SCENE, null)
-        if (!v.isNullOrEmpty() && (isSpecialPath(v) || (MediaFormat.isStandardMedia(v) || SceneArchive.isPackage(v)))) {
-            if (isSpecialPath(v)) return ensureAsset(ctx, DEFAULT_ASSET)
-            if (v.startsWith("/")) {
-                val f = File(v)
-                if (f.exists() && f.length() > 1024) return f
-            } else {
-                runCatching { return ensureAsset(ctx, normalizedAssetRel(v)) }
-                    .onFailure { Log.w(TAG, "asset scene missing: $v") }
+        val key = currentKey(ctx)
+        val now = System.currentTimeMillis()
+        return when (key) {
+            LakeScene.PATH -> ensureAsset(ctx, LakeScene.assets[LakeScene.current(ctx, now).dominant])
+            MtFujiScene.PATH -> {
+                val asset = MtFujiScene.phaseFor(ctx, now).asset
+                val local = File(MtFujiScene.installedDir(ctx), asset.substringAfterLast('/'))
+                if (local.isFile) local else ensureAsset(ctx, asset)
             }
+            else -> File(key)
         }
-        return ensureAsset(ctx, DEFAULT_ASSET)
     }
 
-    fun currentTitle(ctx: Context): String =
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_TITLE, null) ?: MtFujiScene.TITLE
+    fun currentTitle(ctx: Context, key: String = currentKey(ctx)): String {
+        if (LakeScene.isLandscape(key)) return DayNight.titleFor(ctx, key)
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_TITLE, null)?.takeIf { it.isNotBlank() } ?: DayNight.titleFor(ctx, key)
+    }
 
     /** 内置资源路径统一去掉 "assets/" 前缀，方便交给 AssetManager */
     fun normalizedAssetRel(path: String): String = path.removePrefix("assets/")
@@ -142,6 +132,7 @@ object SceneStore {
         if (isCloudFile(file)) cloudCategoryById(ctx, cloudIdOf(file)) else ""
 
     fun categoryForPath(ctx: Context, path: String): String = when {
+        path == LakeScene.PATH -> "风景"
         path == MtFujiScene.PATH -> cloudCategoryById(ctx, "mtfuji").ifBlank { "风景" }
         path.startsWith("/") && StudioScenes.title(File(path)) != null -> "风景"
         path.startsWith("/") -> cloudCategory(ctx, File(path))
@@ -203,18 +194,9 @@ object SceneStore {
         return ok
     }
 
-    /** 已选中的壁纸是否仍然存在且可用（用于重新启用壁纸前检查） */
-    fun hasValidSelection(ctx: Context): Boolean {
-        val v = selectedRel(ctx)?.takeIf { it.isNotBlank() } ?: return false
-        if (isSpecialPath(v)) return v == MtFujiScene.PATH && MtFujiScene.isInstalled(ctx)
-        if (v.startsWith("/")) {
-            val f = File(v)
-            return f.isFile && f.length() > 1024
-        }
-        return runCatching {
-            ctx.assets.openFd(normalizedAssetRel(v)).use { true }
-        }.getOrDefault(false)
-    }
+    /** 区分用户主动选取的单张壁纸和内置默认值，保留首次添加幻灯片的行为。 */
+    fun hasExplicitSelection(ctx: Context): Boolean =
+        selectedRel(ctx)?.let { DayNight.isAvailable(ctx, it) } == true
 
     /** 删除壁纸后清掉指向它的选中记录 */
     fun clearSelection(ctx: Context, path: String) {
