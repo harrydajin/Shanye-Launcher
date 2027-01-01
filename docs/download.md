@@ -2,7 +2,7 @@
 
 **v0.7.55**　适用于 Android 8.0 及以上车机。请停车后安装。
 
-[CNB 版本页](https://cnb.cool/shanye-launcher/Shanye-Launcher/-/releases)　·　[GitHub 版本页](https://github.com/harrydajin/Shanye-Launcher/releases/tag/v0.7.55)　·　[GitHub 项目](https://github.com/harrydajin/Shanye-Launcher)　·　[使用指南](使用指南.md)
+[山野桌面官网 · 实机预览](https://harrydajin.github.io/Shanye-Launcher/)　·　[CNB 版本页](https://cnb.cool/shanye-launcher/Shanye-Launcher/-/releases)　·　[GitHub 版本页](https://github.com/harrydajin/Shanye-Launcher/releases/tag/v0.7.55)　·　[GitHub 项目](https://github.com/harrydajin/Shanye-Launcher)　·　[使用指南](使用指南.md)
 
 「直接下载」使用腾讯 CNB，下载不畅时可选择同一行的 GitHub。两处提供相同的文件。
 

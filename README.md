@@ -1,10 +1,12 @@
 # Shanye Launcher · 山野桌面
 
-适用于 **Android 8.0 及以上的车机**。装一个桌面就能整理应用、调整布局和设置快捷入口。基础功能无需 Root、账号或服务器。
+**[山野桌面官网 · 实机预览与下载](https://harrydajin.github.io/Shanye-Launcher/)**　·　[CNB 国内下载](https://cnb.cool/shanye-launcher/Shanye-Launcher/-/blob/main/docs/download.md)　·　[使用指南](docs/使用指南.md)
+
+适用于 **Android 8.0 及以上的车机**。整理应用、调整布局、设置快捷入口无需 Root、账号或服务器。强制结束后台应用、系统小部件和高德原生多路线预览等需要 Root，应用容器以车机检测结果为准。详见[权限与兼容性](docs/车机兼容性.md)。
 
 **[下载桌面 APK · 6.4 MiB](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.55/Shanye-Launcher-0.7.55.apk)**　·　**[下载五应用合集 ZIP · 241 MiB](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.55/Shanye-Launcher-0.7.55-Android.zip)**　·　[版本说明](https://github.com/harrydajin/Shanye-Launcher/releases/tag/v0.7.55)
 
-**[下载中心 · 腾讯 CNB](https://cnb.cool/shanye-launcher/Shanye-Launcher/-/blob/main/docs/download.md)**　[桌面 APK](https://cnb.cool/shanye-launcher/Shanye-Launcher/-/releases/download/v0.7.55/Shanye-Launcher-0.7.55.apk)　·　[五应用合集 ZIP](https://cnb.cool/shanye-launcher/Shanye-Launcher/-/releases/download/v0.7.55/Shanye-Launcher-0.7.55-Android.zip)　·　[全部安装包](https://cnb.cool/shanye-launcher/Shanye-Launcher/-/releases)
+**腾讯 CNB 直链**　[桌面 APK](https://cnb.cool/shanye-launcher/Shanye-Launcher/-/releases/download/v0.7.55/Shanye-Launcher-0.7.55.apk)　·　[五应用合集 ZIP](https://cnb.cool/shanye-launcher/Shanye-Launcher/-/releases/download/v0.7.55/Shanye-Launcher-0.7.55-Android.zip)　·　[全部安装包](https://cnb.cool/shanye-launcher/Shanye-Launcher/-/releases)
 
 ![山野桌面车机实测，富士山夜景、灵动岛和底部快捷栏](docs/images/home-night.png)
 
