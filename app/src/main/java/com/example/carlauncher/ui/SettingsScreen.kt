@@ -1350,7 +1350,7 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
             if (list.isEmpty()) {
                 Section("已安装插件") {
                     Text(
-                        text = "还没有插件。插件是单独安装的应用，装好后会自动出现在这里，也会出现在首页「添加元素」列表的底部。",
+                        text = "还没有插件。安装后可在这里管理，支持桌面卡片的插件会出现在「添加元素」里。",
                         color = LocalTokens.current.textTertiary,
                         fontSize = 14.sp
                     )
@@ -1361,14 +1361,15 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                 Section(p.name) {
                     SettingRow(
                         title = "启用插件",
-                        desc = "${p.pkg} · ${p.version.ifBlank { "版本未知" }} · ${p.cards.size} 张卡",
+                        desc = "${p.pkg} · ${p.version.ifBlank { "版本未知" }}" +
+                            if (p.pageCards.isEmpty()) "" else " · ${p.pageCards.size} 张桌面卡片",
                         state = if (on) "已启用" else "已停用",
                         ok = on
                     ) {
                         CardPlugins.setEnabled(ctx, p.pkg, !on)
                         Toast.makeText(
                             ctx,
-                            if (!on) "已启用「${p.name}」" else "已停用「${p.name}」，首页卡片保留在原位",
+                            if (!on) "已启用「${p.name}」" else "已停用「${p.name}」",
                             Toast.LENGTH_SHORT
                         ).show()
                     }
@@ -1401,7 +1402,7 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                         Text(
                             text = "路况红绿灯：高德免 Root；百度需默认导航为百度地图汽车版、已授予 Root 权限，" +
                                 "且仅导航中（含后台导航）提供红绿灯与路况，不支持无目的地巡航。" +
-                                "缺少授权或服务不可用时卡片显示“无法获取”。",
+                                "缺少授权或服务不可用时无法获取路况。",
                             color = LocalTokens.current.textTertiary,
                             fontSize = 13.sp
                         )
@@ -1560,7 +1561,7 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                         Spacer(Modifier.height(4.dp))
                     }
                     Spacer(Modifier.height(6.dp))
-                    p.cards.forEach { c ->
+                    p.pageCards.forEach { c ->
                         Text(
                             text = "· ${c.title}    ${c.w}×${c.h}    数据 ${c.ttlSec} 秒过期",
                             color = LocalTokens.current.textTertiary,

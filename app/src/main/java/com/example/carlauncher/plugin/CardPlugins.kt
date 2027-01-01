@@ -79,7 +79,10 @@ data class PluginPack(
     val bootActivity: String = "",
     /** v3 可选：插件在清单里声明的设置项 */
     val settings: List<PluginSettingSpec> = emptyList()
-)
+) {
+    // 新清单和从缓存还原的清单走同一个入口，保留完整 cards 供非桌面场景使用。
+    val pageCards = cards.filter { PluginProtocol.isPageCard(it.key) }
+}
 
 /** 某张卡当前的数据。at 是收到这条数据的时间，用来判 TTL */
 data class PluginCardData(
@@ -124,7 +127,7 @@ data class PluginHealth(
         val ageSec = ((System.currentTimeMillis() - lastUpdateAt) / 1000L).coerceAtLeast(0L)
         val age = if (ageSec < 60) "${ageSec} 秒前" else "${ageSec / 60} 分钟前"
         return if (freshCards <= 0) "数据已过期（0/$totalCards）· 最近 $age"
-        else "$freshCards/$totalCards 张卡在线 · 最近 $age"
+        else "数据在线（$freshCards/$totalCards）· 最近 $age"
     }
 }
 
@@ -862,14 +865,14 @@ object CardPlugins {
         return base
     }
 
-    /** 所有插件卡按插件名、声明顺序排列；添加面板直接拼在原生卡片后面 */
+    /** 只向布局暴露能放在页面上的插件卡。 */
     fun keys(): List<String> =
-        packs.values.sortedBy { it.name }.flatMap { p -> p.cards.map { it.key } }
+        packs.values.sortedBy { it.name }.flatMap { p -> p.pageCards.map { it.key } }
 
     /** 只列出启用中的插件卡：添加面板用这个，keys() 给布局白名单用 */
     fun enabledKeys(): List<String> =
         packs.values.filter { isEnabled(it.pkg) }.sortedBy { it.name }
-            .flatMap { p -> p.cards.map { it.key } }
+            .flatMap { p -> p.pageCards.map { it.key } }
 
     /** 在状态栏挂了小图标的插件（只算启用中、且插件进程还在运行的） */
     fun statusPacks(): List<PluginPack> =

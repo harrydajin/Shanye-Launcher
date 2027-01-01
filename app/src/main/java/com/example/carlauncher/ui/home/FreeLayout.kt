@@ -9,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import com.example.carlauncher.data.Prefs
+import com.example.carlauncher.plugin.PluginProtocol
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -310,7 +311,7 @@ object FreeLayouts {
 
     /** `v2;pane|0.000,0.056,0.472,0.860;row|…|nav_mini,weather;app_card|…||com.foo,com.bar` */
     fun format(boxes: List<FreeBox>): String = PREFIX + boxes.joinToString(";") { b ->
-        val head = "%s|%.4f,%.4f,%.4f,%.4f".format(b.key, b.x, b.y, b.w, b.h)
+        val head = "%s|%.4f,%.4f,%.4f,%.4f".format(java.util.Locale.ROOT, b.key, b.x, b.y, b.w, b.h)
         val sb = StringBuilder(head)
         if (b.items.isNotEmpty() || b.apps.isNotEmpty()) {
             sb.append('|')
@@ -321,6 +322,15 @@ object FreeLayouts {
             }
         }
         sb.toString()
+    }
+
+    // 旧布局可能来自本机、主题或备份。只重写含已移除卡片的已知格式。
+    internal fun withoutStatusCards(raw: String): String {
+        if (PluginProtocol.KEY_PREFIX !in raw) return raw
+        val text = raw.trimStart()
+        if (text.startsWith('v') && !isVersioned(text) && !text.startsWith("v1;")) return raw
+        if (text.splitToSequence(';', '|', ',').none { PluginProtocol.isStatusOnly(it.trim()) }) return raw
+        return parse(raw)?.let(::format).orEmpty()
     }
 
     fun parse(raw: String): List<FreeBox>? {
@@ -339,25 +349,18 @@ object FreeLayouts {
             val bar = seg.indexOf('|')
             if (bar <= 0) return@forEach
             val key = seg.substring(0, bar)
-            // 插件卡是动态 key（plugin:<pkg>/<id>），不在固定 CATALOG 里；
-            // 只要格式对就先收下，插件没装时由卡片自己显示"未连接"。
-            if (!CATALOG.contains(key) &&
-                !com.example.carlauncher.plugin.PluginProtocol.isPluginKey(key)
-            ) return@forEach
+            // 已退役的卡不再占位；其余插件即使暂未安装，也保留原位置。
+            if (key !in CATALOG && !PluginProtocol.isPageCard(key)) return@forEach
             val parts = seg.substring(bar + 1).split("|")
             val nums = parts[0].split(",").mapNotNull { it.trim().toFloatOrNull() }
             if (nums.size != 4) return@forEach
             val items = if (parts.size > 1) {
                 val keys = parts[1].split(",").map { it.trim() }
-                // 旧测试版的驾驶卡被移除。只有它的容器也一并略过，避免回填默认卡片。
-                if ((key == ROW || key == COL) && keys.any { it == "drive" } &&
-                    keys.all { it == "drive" || it.isBlank() }) return@forEach
-                keys
-                    .filter {
-                        it.isNotEmpty() && (SCROLL_ITEMS.contains(it) ||
-                            com.example.carlauncher.plugin.PluginProtocol.isPluginKey(it))
-                    }
-                    .distinct()
+                val kept = keys.filter { it in SCROLL_ITEMS || PluginProtocol.isPageCard(it) }.distinct()
+                // 清空后的滚动行/列要一起删除，否则空列表会重新填入天气、音乐等默认卡。
+                if ((key == ROW || key == COL) && kept.isEmpty() &&
+                    keys.any { it == "drive" || PluginProtocol.isStatusOnly(it) }) return@forEach
+                kept
             } else emptyList()
             val apps = if (parts.size > 2) {
                 parts[2].split(",").map { it.trim() }

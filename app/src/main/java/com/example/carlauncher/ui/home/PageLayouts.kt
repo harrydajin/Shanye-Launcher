@@ -83,7 +83,9 @@ object PageLayouts {
     // ---------------------------------------------------------------- 读写
 
     fun load(ctx: Context, page: String): List<FreeBox>? {
-        val stored = Prefs.pageLayoutRaw(ctx, page)
+        val original = Prefs.pageLayoutRaw(ctx, page)
+        val stored = FreeLayouts.withoutStatusCards(original)
+        if (stored != original) Prefs.setPageLayoutRaw(ctx, page, stored)
         if (stored.isBlank()) return null
         val raw = FreeLayouts.parse(stored)
         // 元素表改过（比如音乐页原来的 deck / cover / controls 收成了通用的
@@ -94,7 +96,7 @@ object PageLayouts {
         // 只按 CATALOG 校验会把整页判废、悄悄退回主题版式。
         val valid = raw != null && raw.all {
             it.isPane || it.key in known ||
-                com.example.carlauncher.plugin.PluginProtocol.isPluginKey(it.key)
+                com.example.carlauncher.plugin.PluginProtocol.isPageCard(it.key)
         }
         if (!valid) {
             // 损坏或来自更新版本的版式：原文归档到备份目录，再回退主题默认

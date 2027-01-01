@@ -1169,6 +1169,7 @@ private fun FreeBox.isPane(): Boolean = key == FreeLayouts.PANE
  * 返回 null 表示首页确实满了（8×4 = 32 格，5 个元素就可能塞满）。
  */
 private fun placeFor(key: String, page: String, existing: List<FreeBox>, m: Grid.Metrics): FreeBox? {
+    if (com.example.carlauncher.plugin.PluginProtocol.isStatusOnly(key)) return null
     // defaultSpans 写的是整格，这里换成半格单位再交给求解器
     val cells = defaultSpans(key, page)
     val wanted = cells.first * Grid.SUB to cells.second * Grid.SUB

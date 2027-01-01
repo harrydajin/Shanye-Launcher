@@ -32,7 +32,7 @@ object ConfigMigrations {
 
     /** 把旧 schema 的导出条目迁到当前格式，只改认识的键，其余原样带过 */
     fun migrateEntries(entries: Map<String, String>, schema: Int): Map<String, String> {
-        if (schema >= ConfigCodec.CURRENT_SCHEMA) return entries
+        if (schema > ConfigCodec.CURRENT_SCHEMA) return entries
         val out = LinkedHashMap<String, String>(entries.size)
         for ((k, v) in entries) {
             if (!isLayoutKey(k) || !v.startsWith("s:")) {
@@ -40,6 +40,11 @@ object ConfigMigrations {
                 continue
             }
             val raw = v.removePrefix("s:")
+            if (schema == ConfigCodec.CURRENT_SCHEMA) {
+                // 即使备份的格式版本相同，其中也可能包含旧版展示的状态卡。
+                out[k] = "s:" + FreeLayouts.withoutStatusCards(raw)
+                continue
+            }
             if (raw.isBlank()) {
                 out[k] = v
                 continue

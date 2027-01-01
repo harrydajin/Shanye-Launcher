@@ -54,9 +54,9 @@ class FreeLayoutsTest {
 
     @Test
     fun parse_acceptsPluginKeys() {
-        val parsed = FreeLayouts.parse("plugin:com.shanoye.voice/status|0.1,0.2,0.3,0.4")
+        val parsed = FreeLayouts.parse("plugin:org.example.external/status|0.1,0.2,0.3,0.4")
         assertNotNull(parsed)
-        assertEquals("plugin:com.shanoye.voice/status", parsed!![0].key)
+        assertEquals("plugin:org.example.external/status", parsed!![0].key)
     }
 
     @Test

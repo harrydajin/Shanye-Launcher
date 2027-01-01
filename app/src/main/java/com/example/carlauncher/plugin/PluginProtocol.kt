@@ -93,6 +93,20 @@ object PluginProtocol {
 
     fun isPluginKey(key: String): Boolean = key.startsWith(KEY_PREFIX)
 
+    // 这些键仍承载顶栏、灵动岛和插件心跳。页面布局不能再把它们当作可放置的卡片。
+    private val statusOnly = setOf(
+        keyOf("com.example.carlauncher", "uptime"),
+        keyOf("com.example.carlauncher", "memory"),
+        keyOf("com.example.carlauncher.traffic", "traffic"),
+        keyOf("com.shanoye.voice", "status"),
+        keyOf("com.shanoye.island", "island"),
+        keyOf("com.shanoye.island", "status") // 旧版灵动岛
+    )
+
+    fun isStatusOnly(key: String): Boolean = key in statusOnly
+
+    fun isPageCard(key: String): Boolean = isPluginKey(key) && !isStatusOnly(key)
+
     /** `plugin:pkg/id` → (pkg, id)；格式不对返回 null */
     fun parseKey(key: String): Pair<String, String>? {
         if (!isPluginKey(key)) return null

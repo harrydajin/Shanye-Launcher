@@ -300,7 +300,7 @@ internal fun rowMoveKey(page: String, boxKey: String, from: Int, to: Int): Boole
  */
 internal fun rowAddKey(page: String, boxKey: String, key: String): Boolean {
     if (key !in FreeLayouts.SCROLL_ITEMS &&
-        !com.example.carlauncher.plugin.PluginProtocol.isPluginKey(key)
+        !com.example.carlauncher.plugin.PluginProtocol.isPageCard(key)
     ) return false
     val cur = PageLayoutsRuntime.boxes(page).value ?: return false
     if (cur.any { it.key == key }) return false
