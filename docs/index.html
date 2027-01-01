@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#06152c">
+  <meta name="description" content="山野桌面，一款为 Android 车机打造的开源桌面。查看车机实测截图，下载桌面 APK、五应用合集或单独安装灵动岛、语音、壁纸和车况桥。">
+  <meta name="referrer" content="no-referrer">
+  <title>山野桌面 · Android 车机桌面下载</title>
+  <link rel="icon" type="image/png" href="site/app.png">
+  <link rel="preload" as="image" href="site/blue-hour.jpg">
+  <link rel="stylesheet" href="site/main.css">
+  <script defer src="site/release.js"></script>
+  <script defer src="site/main.js"></script>
+</head>
+<body id="home">
+<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="mark" viewBox="0 0 48 32"><path fill="#fff" d="M0 29 17.8 2.4a2 2 0 0 1 3.4 0l8.5 12.7-3.8 5.6-6.4-9.9L7.4 29Z"/><path fill="#66bcff" d="m16 29 14-21a2 2 0 0 1 3.4 0l14 21H28.8l3.9-5.8h3.5L31.7 16l-8.5 13Z"/></symbol>
+  <symbol id="gh" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 .7a11.6 11.6 0 0 0-3.66 22.6c.58 .1 .79-.25 .79-.56v-2.16c-3.23 .7-3.91-1.37-3.91-1.37-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72 .08-.71 .08-.71 1.17 .08 1.78 1.2 1.78 1.2 1.04 1.78 2.72 1.27 3.38 .97 .1-.75 .41-1.26 .74-1.55-2.58-.3-5.29-1.29-5.29-5.74 0-1.27 .46-2.31 1.2-3.12-.12-.3-.52-1.48 .12-3.08 0 0 .98-.31 3.2 1.2a11 11 0 0 1 5.82 0c2.22-1.51 3.2-1.2 3.2-1.2 .64 1.6 .24 2.78 .12 3.08 .75 .81 1.2 1.85 1.2 3.12 0 4.46-2.72 5.44-5.31 5.73 .42 .37 .79 1.07 .79 2.16v3.17c0 .31 .21 .67 .8 .56A11.6 11.6 0 0 0 12 .7Z"/></symbol>
+  <symbol id="cube" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10m4.5-12.5-9-5"/></symbol>
+  <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4"/></symbol>
+  <symbol id="android" viewBox="0 0 24 24"><path d="m5 4 3 5m11-5-3 5"/><path d="M1 19a11 11 0 1 1 22 0Z M7 13a1.15 1.15 0 1 0 .01 0 M17 13a1.15 1.15 0 1 0 .01 0" fill-rule="evenodd" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="shield" viewBox="0 0 24 24"><path d="M12 2 3.5 5.5V11c0 5 3.5 8.3 8.5 11 5-2.7 8.5-6 8.5-11V5.5Z M8.5 11.5l2.5 2.6 4.8-5.1"/></symbol>
+  <symbol id="offline" viewBox="0 0 24 24"><path d="M2 2l20 20M8 5Q16 3 22 9M2 9q1-1 3-2m0 6q2-2 5-2.5m5-.5q2 .5 4 3m-11 4q4-3.5 8 0m-4 3.2v.1"/></symbol>
+  <symbol id="expand" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14m0-14L5 19"/></symbol>
+  <symbol id="menu" viewBox="0 0 24 24"><path d="M2 5h20M2 12h20M2 19h20"/></symbol>
+  <symbol id="stack" viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7ZM2 12l10 5 10-5M2 17l10 5 10-5"/></symbol>
+  <symbol id="book" viewBox="0 0 24 24"><path d="M12 6c-3-2-6-2-10-1v14c4-1 7-1 10 1 3-2 6-2 10-1V5c-4-1-7-1-10 1Zm0 0v14"/></symbol>
+</svg>
+<a class="skip" href="#apps">跳到应用下载</a>
+<div class="sky">
+  <header class="bar wrap">
+    <a class="brand" href="#home"><svg aria-hidden="true"><use href="#mark"/></svg>山野桌面</a>
+    <nav id="nav" aria-label="主导航">
+      <a href="#home" aria-current="location">首页</a><a href="#apps">应用下载</a><a href="#install">安装指南</a><a href="#faq">常见问题</a>
+    </nav>
+    <div class="repos">
+      <a href="https://cnb.cool/shanye-launcher/Shanye-Launcher" target="_blank" rel="noopener"><svg><use href="#cube"/></svg>CNB</a>
+      <a href="https://github.com/harrydajin/Shanye-Launcher" target="_blank" rel="noopener"><svg><use href="#gh"/></svg>GitHub</a>
+    </div>
+    <button class="menu" aria-label="切换导航" aria-controls="nav" aria-expanded="false"><svg><use href="#menu"/></svg></button>
+  </header>
+  <div class="hero wrap">
+    <div class="intro">
+      <div class="version"><span><i></i><b data-tag></b> 正式版</span><button data-open="notes">更新日志</button></div>
+      <h1>山野桌面</h1>
+      <p class="tagline">为 Android 车机打造的开源桌面</p>
+      <div class="actions">
+        <a class="primary" data-file="desktop" href="https://cnb.cool/shanye-launcher/Shanye-Launcher/-/releases">
+          <svg><use href="#download"/></svg><span>下载桌面<small>APK · <span data-size></span></small></span>
+        </a>
+        <a data-file="bundle" href="https://cnb.cool/shanye-launcher/Shanye-Launcher/-/releases">
+          <svg><use href="#cube"/></svg><span>五应用合集<small>ZIP · <span data-size></span></small></span>
+        </a>
+      </div>
+      <div class="specs">
+        <span><svg><use href="#android"/></svg>Android 8.0+</span>
+        <span><svg><use href="#shield"/></svg>无需 Root</span>
+        <span><svg><use href="#offline"/></svg>支持离线</span>
+      </div>
+    </div>
+    <div class="showcase" aria-label="车机实测截图" role="region" aria-roledescription="轮播图">
+      <button type="button" class="device" aria-label="放大桌面实测截图" data-open="viewer">
+        <img id="screen" src="images/home-night.png" width="1280" height="720" fetchpriority="high" alt="山野桌面，富士山夜景与底部快捷卡片">
+        <span class="zoom"><svg><use href="#expand"/></svg></span>
+      </button>
+      <div class="dots" role="group" aria-label="选择车机截图">
+        <button aria-label="桌面" aria-pressed="true" data-image="home-night" data-alt="山野桌面，富士山夜景与底部快捷卡片"></button>
+        <button aria-label="灵动岛" aria-pressed="false" data-image="island" data-alt="展开灵动岛，查看正在播放的音乐和快捷应用"></button>
+        <button aria-label="语音" aria-pressed="false" data-image="voice" data-alt="山野语音待命界面与语音指令"></button>
+        <button aria-label="车况桥" aria-pressed="false" data-image="vehicle" data-alt="山野车况桥，车辆数据与连接状态"></button>
+      </div>
+    </div>
+  </div>
+</div>
+<main>
+  <section id="apps" class="wrap">
+    <div class="heading">
+      <h2>应用下载</h2>
+      <div class="source"><span>下载源</span><div role="group" aria-label="切换全站下载源">
+        <button data-source="cnb" aria-pressed="true">CNB 国内</button><button data-source="github" aria-pressed="false">GitHub</button>
+      </div></div>
+    </div>
+    <noscript>浏览器未启用 JavaScript，请前往 <a href="https://cnb.cool/shanye-launcher/Shanye-Launcher/-/blob/main/docs/download.md">CNB 下载中心</a> 选择安装包。</noscript>
+    <div class="grid">
+      <article data-app="island">
+        <div class="name"><img src="site/island.png" alt=""><div><h3>山野灵动岛</h3><span data-version></span></div></div>
+        <p>在屏幕顶部查看转向提示、歌词，随时控制音乐播放。</p>
+        <div class="get"><a data-file="island"><svg><use href="#download"/></svg>下载 APK</a><span data-size></span></div>
+      </article>
+      <article data-app="voice">
+        <div class="name"><img src="site/voice.png" alt=""><div><h3>山野语音</h3><span data-version></span></div></div>
+        <p>说「你好小野」唤醒，离线也能切歌、调音量、打开应用。</p>
+        <div class="get"><a data-file="voice"><svg><use href="#download"/></svg>下载通用版</a><span data-size></span></div>
+      </article>
+      <article data-app="wallpaper">
+        <div class="name"><img src="site/wallpaper.png" alt=""><div><h3>山野壁纸</h3><span data-version></span></div></div>
+        <p>让富士山随昼夜变换，也能把本地视频和照片设成壁纸。</p>
+        <div class="get"><a data-file="wallpaper"><svg><use href="#download"/></svg>下载 APK</a><span data-size></span></div>
+      </article>
+      <article data-app="obdbridge">
+        <div class="name"><img src="site/obdbridge.png" alt=""><div><h3>山野车况桥</h3><span data-version></span></div></div>
+        <p>连接 OBD 适配器，查看车辆支持的水温、油量等数据。</p>
+        <div class="get"><a data-file="obdbridge"><svg><use href="#download"/></svg>下载 APK</a><span data-size></span></div>
+      </article>
+    </div>
+    <div class="extras">
+      <span>五应用合集含桌面和以上四款应用</span>
+      <button data-open="more"><svg><use href="#stack"/></svg>分架构语音包、云端工具与校验文件</button>
+    </div>
+  </section>
+  <section id="install" class="wrap divide">
+    <div class="heading">
+      <h2>安装指南</h2>
+      <a href="https://cnb.cool/shanye-launcher/Shanye-Launcher/-/blob/main/docs/使用指南.md" target="_blank" rel="noopener"><svg><use href="#book"/></svg>完整使用指南</a>
+    </div>
+    <ol class="steps">
+      <li><h3>选择安装包</h3><p>想先试用，下载桌面 APK 即可。车机不方便联网，可用电脑下载五应用合集，解压后把需要的 APK 复制到 U 盘。</p></li>
+      <li><h3>停车后安装</h3><p>在车机文件管理器里先打开桌面 APK，按提示允许安装。确认能打开常用应用、能切回原厂桌面，再安装其他工具。</p></li>
+      <li><h3>设为默认桌面</h3><p>在系统「默认应用」里将主屏幕设为山野桌面，再到桌面「设置 → 常用 → 首次设置与权限」按需授权。</p></li>
+    </ol>
+  </section>
+  <section id="faq" class="wrap divide">
+    <div class="help"><h2>常见问题</h2><a href="https://github.com/harrydajin/Shanye-Launcher/issues" target="_blank" rel="noopener">反馈问题</a></div>
+    <div class="faq-list">
+      <details><summary>我的车机可以安装吗？</summary><p>请在车机系统设置中确认 Android 版本为 8.0 或以上，并且允许安装第三方 APK。部分车机限制更换默认桌面。动态壁纸还需系统动态壁纸服务和 OpenGL ES 3.0。<a href="https://cnb.cool/shanye-launcher/Shanye-Launcher/-/blob/main/docs/车机兼容性.md">查看兼容性对照表</a></p></details>
+      <details><summary>安装后需要登录账号或配置服务器吗？</summary><p>桌面布局、应用管理和本地语音等基础功能无需账号，也可离线使用。要使用在线 AI 等服务，可在「云端服务」中配置地址，是否需要登录由所接入的服务器决定。</p></details>
+      <details><summary>语音应该下载哪个版本？</summary><p>不清楚车机架构时选通用版，合集已包含它。只安装一个语音包，预留约 600 MB 空间，授予麦克风权限，看到「待命就绪」后说「你好小野」。<button data-open="more">查看各架构版本</button></p></details>
+      <details><summary>已有旧版本，怎样保留桌面布局？</summary><p>先在「设置 → 关于桌面 → 配置」导出配置。同签名版本可直接覆盖安装，建议先更新桌面。遇到签名冲突时，请先确认有备份且能回到原厂桌面，避免直接卸载。</p></details>
+      <details><summary>下载慢或链接打不开怎么办？</summary><p>本页默认使用 CNB 国内下载。切换<a href="#apps">下载源</a>后，桌面、合集和单独安装包的下载链接都会更新。也可以到 <a href="https://cnb.cool/shanye-launcher/Shanye-Launcher/-/releases">CNB 发布页</a> 或 <a href="https://github.com/harrydajin/Shanye-Launcher/releases/latest">GitHub Releases</a> 下载。</p></details>
+    </div>
+  </section>
+</main>
+<footer><div class="wrap">
+  <a class="brand" href="#home"><svg aria-hidden="true"><use href="#mark"/></svg>山野桌面</a>
+  <a href="https://cnb.cool/shanye-launcher/Shanye-Launcher/-/releases">CNB 发布页</a>
+  <a href="https://github.com/harrydajin/Shanye-Launcher/releases/latest">GitHub Releases</a>
+  <a href="https://github.com/harrydajin/Shanye-Launcher/blob/main/LICENSE">源代码许可</a>
+  <button data-open="notes">更新日志</button>
+</div></footer>
+<dialog id="notes" aria-labelledby="notes-title">
+  <button class="close" aria-label="关闭"><svg><use href="#close"/></svg></button>
+  <h2 id="notes-title">更新日志 <span data-tag></span></h2>
+  <ul></ul>
+  <a href="https://cnb.cool/shanye-launcher/Shanye-Launcher/-/releases">查看完整发布记录</a>
+</dialog>
+<dialog id="viewer" aria-label="车机实测截图大图">
+  <button class="close" aria-label="关闭"><svg><use href="#close"/></svg></button>
+  <img alt="车机实测截图">
+  <div class="caption"><span aria-live="polite"></span><button data-step="-1">上一张</button><button data-step="1">下一张</button></div>
+</dialog>
+<dialog id="more" aria-labelledby="more-title">
+  <button class="close" aria-label="关闭"><svg><use href="#close"/></svg></button>
+  <h2 id="more-title">全部下载</h2>
+  <div class="source"><span>下载源</span><div role="group" aria-label="切换全站下载源">
+    <button data-source="cnb" aria-pressed="true">CNB 国内</button><button data-source="github" aria-pressed="false">GitHub</button>
+  </div></div>
+  <h3>桌面与工具</h3>
+  <div data-list="desktop bundle island voice wallpaper obdbridge"></div>
+  <h3>按架构选择语音包</h3>
+  <p>在「设置 → 常用 → 首次设置与权限」查看系统架构。语音只装一个版本，不确定时选通用版。</p>
+  <div data-list="arm64-v8a armeabi-v7a x86_64 x86"></div>
+  <h3>云端构建工具</h3>
+  <p>仅在自行部署在线服务时需要。</p>
+  <div data-list="windows linux lite guide"></div>
+  <h3>安装与校验</h3>
+  <div data-list="install sums"></div>
+</dialog>
+<div class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
