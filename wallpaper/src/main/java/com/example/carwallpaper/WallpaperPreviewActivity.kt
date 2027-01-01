@@ -110,6 +110,11 @@ class WallpaperPreviewActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (LakeSupport.screen(this) != LakeMode.FULL) {
+            LakeCompatibilityActivity.open(this)
+            finish()
+            return
+        }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
@@ -383,6 +388,7 @@ class WallpaperPreviewActivity : Activity() {
             .setTitle("设置")
             .setItems(
                 arrayOf(
+                    "栖湖渲染模式（${LakeSupport.choice(this).label}）",
                     "磨砂输出与模糊（${frost.mirrorWidth}px · 半径 ${frost.blurRadius} · ${frost.mirrorFps}fps）",
                     "自动探测多段过渡（${if (autoMulti) "已开启" else "已关闭"}）",
                     "壁纸音乐（${if (musicOn) "已开启" else "已关闭"}）",
@@ -395,17 +401,18 @@ class WallpaperPreviewActivity : Activity() {
                 )
             ) { _, which ->
                 when (which) {
-                    0 -> showFrostSettingsDialog()
-                    1 -> showTransitionSettingsDialog()
-                    2 -> {
+                    0 -> showLakeSettings()
+                    1 -> showFrostSettingsDialog()
+                    2 -> showTransitionSettingsDialog()
+                    3 -> {
                         val next = !musicOn
                         WallpaperMusic.setMusicEnabled(this, next)
                         toast(if (next) "已开启壁纸音乐" else "壁纸音乐已关闭，所有壁纸不再播放音乐")
                     }
-                    3 -> showMusicVolumeDialog()
-                    4 -> showPerfStatusDialog()
-                    5 -> pickLocalMedia()
-                    6 -> showRendererChoice()
+                    4 -> showMusicVolumeDialog()
+                    5 -> showPerfStatusDialog()
+                    6 -> pickLocalMedia()
+                    7 -> showRendererChoice()
                 }
             }
             .setNegativeButton("取消", null)
@@ -473,6 +480,9 @@ class WallpaperPreviewActivity : Activity() {
     private fun showPerfStatusDialog() {
         val p = WallpaperPerfMonitor.snapshot()
         val engineLabel = when (p.engine) {
+            "lake" -> "山野 · 栖湖（完整动态）"
+            "lake_compat" -> "山野 · 栖湖（兼容动态）"
+            "lake_static" -> "山野 · 栖湖（静态日夜）"
             "scene" -> "场景壁纸"
             "video" -> "视频壁纸"
             "mtfuji" -> "富士山昼夜壁纸"
@@ -488,7 +498,9 @@ class WallpaperPreviewActivity : Activity() {
             p.overLimit -> "超出阈值（${p.reason}）"
             else -> "正常"
         }
-        val body = if (!p.active && p.frames == 0L) {
+        val body = if (p.engine == "lake_static") {
+            "栖湖当前使用静态日夜，画面按时段更新，无需持续渲染。"
+        } else if (!p.active && p.frames == 0L && p.fps <= 0f) {
             "当前没有正在运行的壁纸，暂无性能数据。"
         } else {
             buildString {
@@ -782,6 +794,7 @@ class WallpaperPreviewActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (isFinishing) return
         localPicker.resumed()
         startUiTicker()
         serviceActive = isOurServiceActive()
@@ -917,7 +930,7 @@ class WallpaperPreviewActivity : Activity() {
                 pendingEnableSwitch = false
                 SceneStore.setEnabled(this, false)
                 refreshSwitches()
-                toast("打开系统壁纸确认页失败：${t.message}")
+                LakeCompatibilityActivity.open(this, still = true)
             }
         }
     }
@@ -1928,7 +1941,7 @@ class WallpaperPreviewActivity : Activity() {
                 startActivityForResult(liveConfirmIntent(), REQ_LIVE)
             } catch (_: Throwable) {
                 pendingEnableSwitch = false
-                toast("未能打开系统壁纸确认页，请手动启用山野壁纸")
+                LakeCompatibilityActivity.open(this, still = true)
             }
         }
     }

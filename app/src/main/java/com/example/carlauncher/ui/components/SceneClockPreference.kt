@@ -1,7 +1,6 @@
 package com.example.carlauncher.ui.components
 
 import android.content.Context
-import android.net.Uri
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -21,8 +20,7 @@ internal object SceneClockPreference {
 
     private fun identity(ctx: Context): String? {
         if (!Wallpaper.isSystemLive(ctx) || !SystemLiveWallpaper.isOwnActive(ctx)) return null
-        return ctx.contentResolver.call(Uri.parse("content://com.example.carwallpaper.state"),
-            "active_scene_id", null, null)?.getString("id")?.takeIf { it.isNotBlank() }
+        return SystemLiveWallpaper.activeSceneId(ctx)
     }
 
     fun hidden(ctx: Context, id: String?) = !id.isNullOrBlank() && id in exclusions(ctx)

@@ -9,6 +9,8 @@ import android.os.Bundle
 
 /** 给桌面等外部应用读取当前壁纸的昼夜状态：content://com.example.carwallpaper.state */
 class SceneStateProvider : ContentProvider() {
+    // Android 8 在覆盖安装时可能连续停止旧进程两次。用进程令牌让桌面在第一次退出时即停止轮询。
+    private val lifetime = android.os.Binder()
     override fun onCreate(): Boolean = true
 
     override fun query(
@@ -66,6 +68,15 @@ class SceneStateProvider : ContentProvider() {
 
     /** 桌面主题档位切换时通过 call("set_mode", "AUTO|LIGHT|DARK") 同步给壁纸 */
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+        val result = state(method, arg, extras)
+        if (android.os.Build.VERSION.SDK_INT <= 27 &&
+            (method == "get_frost_config" || method == "music_state" || method == "get_frame" || method == "mirror_generation")) {
+            result?.putBinder("wallpaper_lifetime", lifetime)
+        }
+        return result
+    }
+
+    private fun state(method: String, arg: String?, extras: Bundle?): Bundle? {
         val ctx = context ?: return null
         if (method == "active_scene_id") {
             // 和渲染服务用相同的昼夜及轮播选择。桌面不需要文件路径或用户图片名。

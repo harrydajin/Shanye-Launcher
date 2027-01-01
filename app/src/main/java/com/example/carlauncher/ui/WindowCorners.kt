@@ -34,29 +34,37 @@ object WindowCorners {
 
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
 
-        override fun onDraw(canvas: Canvas) {
-            val r = width.toFloat()
+        private val path = Path()
+        private val arc = RectF()
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            path.rewind()
+            val r = w.toFloat()
             if (r <= 0f) return
-            val path = Path()
+            arc.set(0f, 0f, 2 * r, 2 * r)
             when (corner) {
                 0 -> {
                     path.moveTo(0f, 0f); path.lineTo(r, 0f)
-                    path.arcTo(RectF(0f, 0f, 2 * r, 2 * r), 270f, 90f, false)
+                    path.arcTo(arc, 270f, 90f, false)
                 }
                 1 -> {
                     path.moveTo(r, 0f); path.lineTo(r, r)
-                    path.arcTo(RectF(0f, 0f, 2 * r, 2 * r), 0f, 90f, false)
+                    path.arcTo(arc, 0f, 90f, false)
                 }
                 2 -> {
                     path.moveTo(0f, 0f); path.lineTo(0f, r)
-                    path.arcTo(RectF(0f, 0f, 2 * r, 2 * r), 180f, 90f, false)
+                    path.arcTo(arc, 180f, 90f, false)
                 }
                 else -> {
                     path.moveTo(r, r); path.lineTo(0f, r)
-                    path.arcTo(RectF(0f, 0f, 2 * r, 2 * r), 90f, 90f, false)
+                    path.arcTo(arc, 90f, 90f, false)
                 }
             }
             path.close()
+        }
+
+        override fun onDraw(canvas: Canvas) {
             canvas.drawPath(path, paint)
         }
     }

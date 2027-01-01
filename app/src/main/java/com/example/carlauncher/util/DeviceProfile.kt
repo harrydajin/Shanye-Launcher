@@ -221,7 +221,11 @@ object DeviceProfile {
             appendLine("语音服务：${if (rs.voiceBase.isBlank()) "未启用" else "已配置"}")
             appendLine("内容资源：${if (rs.contentBase.isBlank()) "未启用" else "已配置"}")
             appendLine("地理查询：${if (rs.geoBase.isBlank()) "未启用" else "已配置"}")
-            appendLine("更新源：${if (rs.releaseBase.isBlank()) "未启用" else "已配置"}")
+            appendLine("更新源：${when {
+                rs.releaseBase.isNotBlank() -> "独立配置"
+                AppEndpoints.updateEnabled(ctx) -> "跟随云端"
+                else -> "CNB / GitHub"
+            }}")
             appendLine(
                 "更新通道：${AppEndpoints.updateChannel(ctx)}（${
                     if (AppEndpoints.updateManifestUrl(ctx).isBlank()) "未配置更新源" else "已配置"

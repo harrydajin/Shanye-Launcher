@@ -12,7 +12,7 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /** 详情、壁纸窗口、过渡快照和磨砂卡片都使用相同的光照、时刻和取景。 */
-internal class LakeRenderer(private val app: Context) {
+internal class LakeRenderer(private val app: Context, private val compact: Boolean = false) {
     private class Pass(val id: Int) {
         val crop = glGetUniformLocation(id, "crop")
         val frame = glGetUniformLocation(id, "frame")
@@ -38,10 +38,23 @@ internal class LakeRenderer(private val app: Context) {
     private var override: LakeScene.Light? = null
     private var time = 0L
 
-    fun init() {
+    private var stillIndex = -1
+
+    // 只上传当前时段的一张图。使用原 EGL 窗口，避免 lockCanvas 后切不回动态渲染。
+    fun drawStill(index: Int, width: Int, height: Int) {
+        if (stillIndex != index) {
+            if (stillIndex >= 0) release()
+            init(index, stillOnly = true)
+            stillIndex = index
+        }
+        glActiveTexture(GL_TEXTURE0)
+        glBindTexture(GL_TEXTURE_2D, textures[index])
+        drawCover(width, height)
+    }
+
+    fun init(cover: Int = -1, stillOnly: Boolean = false, showCover: ((LakeRenderer) -> Unit)? = null) {
+        val sample = if (compact) 2 else 1
         try {
-            land = link(R.raw.lake_frag)
-            water = link(R.raw.lake_water)
             val quad = ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder()).asFloatBuffer()
             quad.put(floatArrayOf(-1f,-1f, 1f,-1f, -1f,1f, 1f,1f)).position(0)
             glGenBuffers(1, vertices, 0)
@@ -50,15 +63,15 @@ internal class LakeRenderer(private val app: Context) {
             glBindBuffer(GL_ARRAY_BUFFER, 0)
             glGenTextures(textures.size, textures, 0)
             glActiveTexture(GL_TEXTURE0)
-            for (i in 0..7) {
+            fun upload(i: Int) {
                 val bmp = when (i) {
                     3 -> noiseBitmap()
-                    in 4..6 -> LakeScene.decode(app, i - 4, backdrop = true)
+                    in 4..6 -> LakeScene.decode(app, i - 4, sample, backdrop = true)
                     7 -> LakeBirds.atlas()
-                    else -> LakeScene.decode(app, i)
+                    else -> LakeScene.decode(app, i, sample)
                 }
                 try {
-                    if (i == 0) {
+                    if (i == 0 || i == cover) {
                         aspect = bmp.width.toFloat() / bmp.height
                         layerWidth = bmp.width
                         layerHeight = (bmp.height * .66f + .5f).toInt()
@@ -72,6 +85,14 @@ internal class LakeRenderer(private val app: Context) {
                     GLUtils.texImage2D(GL_TEXTURE_2D, 0, bmp, 0)
                 } finally { bmp.recycle() }
             }
+            if (cover in 0..2) {
+                upload(cover)
+                if (stillOnly) return
+                showCover?.invoke(this)
+            }
+            land = link(R.raw.lake_frag)
+            water = link(R.raw.lake_water)
+            for (i in 0..7) if (i != cover) upload(i)
             // 主上下文只画一次上半景。合成上下文直接采样共享贴图，不跨上下文绑定 FBO。
             glBindTexture(GL_TEXTURE_2D, textures[8])
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
@@ -90,6 +111,24 @@ internal class LakeRenderer(private val app: Context) {
         } catch (failure: Throwable) {
             release()
             throw failure
+        }
+    }
+
+    // 先复用当前时段的底图上屏，再编译完整着色器、加载其余五张图层。
+    fun drawCover(width: Int, height: Int) {
+        val cover = link(R.raw.lake_still)
+        try {
+            glViewport(0, 0, width, height)
+            glBindBuffer(GL_ARRAY_BUFFER, vertices[0])
+            glEnableVertexAttribArray(0)
+            glVertexAttribPointer(0, 2, GL_FLOAT, false, 0, 0)
+            glUniform4f(cover.frame, 0f, 0f, 1f, 1f)
+            drawCropped(cover, width.toFloat() / height)
+        } finally {
+            glDisableVertexAttribArray(0)
+            glBindBuffer(GL_ARRAY_BUFFER, 0)
+            glUseProgram(0)
+            glDeleteProgram(cover.id)
         }
     }
 
@@ -174,14 +213,18 @@ internal class LakeRenderer(private val app: Context) {
         glBindTexture(GL_TEXTURE_2D, textures[8])
         glActiveTexture(GL_TEXTURE0)
         setup(water)
+        drawCropped(water, displayAspect)
+        glDisableVertexAttribArray(0)
+        glBindBuffer(GL_ARRAY_BUFFER, 0)
+    }
+
+    private fun drawCropped(pass: Pass, displayAspect: Float) {
         val sx = (displayAspect / aspect).coerceAtMost(1f)
         val sy = (aspect / displayAspect).coerceAtMost(1f)
         val left = .65f * (1f - sx)
         val top = .30f * (1f - sy)
-        glUniform4f(water.crop, left, top, sx, sy)
+        glUniform4f(pass.crop, left, top, sx, sy)
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
-        glDisableVertexAttribArray(0)
-        glBindBuffer(GL_ARRAY_BUFFER, 0)
     }
 
     private fun setup(pass: Pass) {
@@ -213,9 +256,11 @@ internal class LakeRenderer(private val app: Context) {
             val pulse = sin(PI * beat / 1600.0).toFloat()
             val radius = 4f + pulse * 5f
             glUniform1f(land.glint, lighting.night * pulse * pulse * (.52f + (i % 4) * .09f))
-            glUniform4f(land.frame, (stars[2*i] + .5f) * 2 / layerWidth - 1,
-                1 - (stars[2*i+1] + .5f) * 2 / layerHeight,
-                radius * 2 / layerWidth, radius * 2 / layerHeight)
+            // 星点标注来自原始底图，兼容模式的半尺寸纹理仍使用同一组归一化坐标。
+            val w = if (compact) 1672 else layerWidth
+            val h = if (compact) 621 else layerHeight
+            glUniform4f(land.frame, (stars[2*i] + .5f) * 2 / w - 1,
+                1 - (stars[2*i+1] + .5f) * 2 / h, radius * 2 / w, radius * 2 / h)
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
         }
         glUniform1f(land.glint, 0f)

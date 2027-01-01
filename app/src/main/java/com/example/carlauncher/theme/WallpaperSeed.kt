@@ -205,6 +205,7 @@ object WallpaperSeed {
      */
     private fun followSignature(ctx: Context): String {
         val ver = Wallpaper.version.value
+        if (Wallpaper.lakeStill(ctx)) return "lake|$ver"
         if (Wallpaper.isSystemLive(ctx)) {
             val owner = SystemLiveWallpaper.currentLiveOwner(ctx) ?: "unknown"
             val own = if (owner == SystemLiveWallpaper.OWN_PKG) "own" else owner

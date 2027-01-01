@@ -18,6 +18,14 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 
+/** 向导可先查询版本。安装时按远端版本检查，旧包仍需要完整动态壁纸支持。 */
+internal fun wallpaperRequirement(version: String, sdk: Int, full: () -> Boolean): String? = when {
+    version.isBlank() || (CommunityReleases.compareVersions(version, "0.2.92") ?: -1) >= 0 -> null
+    sdk < 29 && CommunityReleases.newer("0.2.86", version) -> "Android 8、9 请使用壁纸 0.2.86 或更新版本"
+    !full() -> "此版本需要系统动态壁纸和 OpenGL ES 3.0，请使用壁纸 0.2.92 或更新版本"
+    else -> null
+}
+
 /**
  * 工具下载器：车机上的可选小应用（调试推流、语音助手等）拆成独立 APK，
  * 桌面只负责"告诉你有没有、帮你装、帮你打开"，两边各自更新。
@@ -192,12 +200,11 @@ object ToolInstaller {
     fun unsupported(ctx: Context, tool: Tool, version: String = ""): String? {
         if (otherSigner(ctx,tool)) return "签名不同，请先备份并迁移"
         if (tool.id != "wallpaper") return null
-        if (Build.VERSION.SDK_INT < 29 && version.isNotBlank() && CommunityReleases.newer("0.2.86",version))
-            return "Android 8、9 请使用壁纸 0.2.86 或更新版本"
-        if (!ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LIVE_WALLPAPER))
-            return "系统未声明支持动态壁纸"
-        val es = ctx.getSystemService(android.app.ActivityManager::class.java)?.deviceConfigurationInfo?.reqGlEsVersion ?: 0
-        return if (es in 1 until 0x30000) "需要 OpenGL ES 3.0" else null
+        return wallpaperRequirement(version, Build.VERSION.SDK_INT) {
+            val live = ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LIVE_WALLPAPER)
+            val es = ctx.getSystemService(android.app.ActivityManager::class.java)?.deviceConfigurationInfo?.reqGlEsVersion ?: 0
+            live && es !in 1 until 0x30000
+        }
     }
 
     suspend fun updateAll(ctx: Context) {
@@ -274,10 +281,30 @@ object ToolInstaller {
         val base = AppEndpoints.toolsBase(ctx)
         val epoch = AppEndpoints.authEpoch
         val catalog = lazy { runCatching { CommunityReleases.fetch() } }
+        var complete = true
         for (tool in tools) {
             if (base != AppEndpoints.toolsBase(ctx) || epoch != AppEndpoints.authEpoch) return
+            if (PackageTransfer.watch(tool.id).value != null) {
+                complete = false
+                continue
+            }
+            val previous = st(tool.id)
+            val cloud = previous.remote?.takeIf { githubOnly && it.source.isNotBlank() && it.current(base, epoch) }
             check(ctx, tool, catalog, githubOnly)
+            if (base != AppEndpoints.toolsBase(ctx) || epoch != AppEndpoints.authEpoch) return
+            val info = st(tool.id).remote
+            if (info == null) complete = false
+            if (cloud != null && UpdateCheck.keepCloud(cloud.versionName, info?.versionName)) {
+                val resultLabel = if (info == null) "公开版核对失败" else "公开版 ${info.versionName}"
+                val checked = st(tool.id)
+                set(tool.id, previous.copy(
+                    text = "$resultLabel · 云端 ${cloud.versionName} · " +
+                        cloud.versionMessage(checked.localCode, checked.localName),
+                    localCode = checked.localCode, localName = checked.localName
+                ))
+            }
         }
+        if (complete) UpdateCheck.success(ctx, tools = true)
     }
 
     internal suspend fun check(ctx: Context, tool: Tool, catalog: Lazy<Result<CommunityReleases.Catalog>>? = null, githubOnly: Boolean = false) {
@@ -371,7 +398,7 @@ object ToolInstaller {
         val fallback = if (reasonForFallback.isBlank()) "" else "$reasonForFallback，改查${info.provider} · "
         set(tool.id, UiState(
             busy = false,
-            text = fallback + info.versionMessage(local, localName),
+            text = fallback.ifBlank { info.provider + " · " } + info.versionMessage(local, localName),
             remote = info,
             localCode = local,
             localName = localName,
@@ -507,7 +534,9 @@ object ToolInstaller {
             return
         }
         set(tool.id, st(tool.id).copy(progress = 100, text = "等待系统确认安装…"))
-        val result = install(ctx, tool, apk)
+        val result = if (tool.pkg == com.example.carlauncher.data.SystemLiveWallpaper.OWN_PKG) {
+            com.example.carlauncher.data.SystemLiveWallpaper.replacePackage { install(ctx, tool, apk) }
+        } else install(ctx, tool, apk)
         fun confirmed(): Boolean {
             val code = installedCode(ctx, tool.pkg)
             return code > cur.localCode && (info.versionCode == 0 || code == info.versionCode.toLong()) &&

@@ -9,7 +9,6 @@ import androidx.compose.runtime.mutableStateOf
 import com.example.carlauncher.util.RootShell
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import java.io.File
 import kotlinx.coroutines.isActive
 import java.net.HttpURLConnection
@@ -69,20 +68,23 @@ object Updater {
         ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "—"
     }.getOrDefault("—")
 
-    internal suspend fun check(ctx: Context, catalog: Lazy<Result<CommunityReleases.Catalog>>? = null) {
+    internal suspend fun check(ctx: Context, catalog: Lazy<Result<CommunityReleases.Catalog>>? = null, comparePublic: Boolean = false) {
         if (state.value.busy) return
         try {
-            checkNow(ctx, catalog)
+            checkNow(ctx, catalog, comparePublic)
         } finally {
             if (state.value.busy) state.value = UiState()
         }
     }
 
-    private suspend fun checkNow(ctx: Context, catalog: Lazy<Result<CommunityReleases.Catalog>>?) {
+    private suspend fun checkNow(ctx: Context, catalog: Lazy<Result<CommunityReleases.Catalog>>?, comparePublic: Boolean) {
         val source = AppEndpoints.updateManifestUrl(ctx)
         val epoch = AppEndpoints.authEpoch
-        val custom = source.isNotBlank()
+        val custom = source.isNotBlank() && !comparePublic
         val stable = AppEndpoints.updateChannel(ctx) == AppEndpoints.CHANNEL_STABLE
+        val previous = state.value
+        if (comparePublic && (!stable || previous.pendingInstall || PackageTransfer.watch("app").value != null)) return
+        val priorCloud = previous.remote?.takeIf { comparePublic && it.current(ctx) && it.source.isNotBlank() }
         var fallback = ""
         state.value = UiState(busy = true, text = if (!custom) "正在检查 CNB / GitHub 稳定版…" else "正在连接更新源…")
         val result = withContext(Dispatchers.IO) {
@@ -92,7 +94,12 @@ object Updater {
                     fetchManifest(ctx).copy(source = source)
                 } catch (ex: java.io.IOException) {
                     if (!stable) throw ex
-                    fallback = if (ex is PublicFallback) "云端未提供更新，" else "云端暂不可用，"
+                    fallback = when (ex.message) {
+                        CloudAccess.LOGIN_OR_SELF_HOSTED -> "云端未授权，请检查登录 · "
+                        INVALID_MANIFEST -> "云端更新清单无效 · "
+                        "HTTP 404", "HTTP 410" -> "云端未提供桌面 · "
+                        else -> "云端暂不可用 · "
+                    }
                     null
                 }
                 (cloud ?: run {
@@ -105,6 +112,12 @@ object Updater {
         if (source != AppEndpoints.updateManifestUrl(ctx) || epoch != AppEndpoints.authEpoch) return
         val info = result.getOrNull()
         val local = localVersionCode(ctx)
+        if (info != null) UpdateCheck.success(ctx)
+        if (priorCloud != null && UpdateCheck.keepCloud(priorCloud.versionName, info?.versionName)) {
+            val resultLabel = if (info == null) "公开版核对失败" else "公开版 ${info.versionName}"
+            state.value = previous.copy(text = "$resultLabel · 保留云端 ${priorCloud.versionName}")
+            return
+        }
 
         if (info == null) {
             val reason = result.exceptionOrNull()?.message.orEmpty()
@@ -112,7 +125,7 @@ object Updater {
                 busy = false,
                 text = when {
                     !custom || fallback.isNotBlank() -> fallback + CommunityReleases.errorMessage(result.exceptionOrNull())
-                    reason == CloudAccess.LOGIN_OR_SELF_HOSTED -> reason
+                    reason == CloudAccess.LOGIN_OR_SELF_HOSTED || reason == INVALID_MANIFEST -> reason
                     reason.startsWith("HTTP ") -> "更新源返回 $reason，检查更新地址或服务端配置"
                     else -> "连不上更新源，检查一下网络与更新地址"
                 },
@@ -125,7 +138,7 @@ object Updater {
         val newer = if (info.source.isBlank()) CommunityReleases.newer(info.versionName, name) else info.versionCode > local
         state.value = UiState(
             text = fallback + info.provider + if (newer) " · 发现 ${info.versionName}，本机 $name"
-                else " · 稳定版 ${info.versionName}，本机 $name，无可用更新",
+                else " · 当前来源 ${info.versionName}，本机 $name，无可用更新",
             remote = info,
             checked = true,
             hasUpdate = newer,
@@ -187,7 +200,11 @@ object Updater {
             val message = when (failure) {
                 is PackageTransfer.Stopped -> "下载已暂停"
                 is PackageTransfer.Invalid -> failure.hint
-                else -> "下载中断，点下载安装继续，或使用 U 盘安装"
+                else -> when (failure.message) {
+                    "HTTP 401" -> "云端下载需要登录，请到云端服务重新验证"
+                    "HTTP 403" -> "云端拒绝下载，请检查账号的下载权限"
+                    else -> "下载中断，点下载安装继续，或使用 U 盘安装"
+                }
             }
             state.value = state.value.copy(busy=false, progress=-1, text=message)
             return
@@ -244,6 +261,7 @@ object Updater {
 
     // ---------------- 内部实现 ----------------
 
+    private const val INVALID_MANIFEST = "云端更新清单无效，请检查发布地址和版本信息"
     private class PublicFallback(reason: String) : java.io.IOException(reason)
 
     private fun fetchManifest(ctx: Context): Info {
@@ -279,7 +297,7 @@ object Updater {
                 }
                 out.toString()
             }
-            val o = JSONObject(body)
+            val o = UpdateCheck.desktopManifest(body) ?: throw PublicFallback(INVALID_MANIFEST)
             val downloadUrl = AppEndpoints.resolve(base, o.optString("url").ifBlank { "app.apk" })
             if (downloadUrl.isBlank()) throw IllegalStateException("更新清单缺少下载地址")
             return Info(

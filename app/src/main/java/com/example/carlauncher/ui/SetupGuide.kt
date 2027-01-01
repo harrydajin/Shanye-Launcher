@@ -193,8 +193,8 @@ private class SetupState(ctx: Context) {
         "com.shanoye.voice") == PackageManager.PERMISSION_GRANTED
     val ble = ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE)
     val wall = when {
-        !ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_LIVE_WALLPAPER) -> "系统未声明动态壁纸支持"
-        (ctx.getSystemService(android.app.ActivityManager::class.java)?.deviceConfigurationInfo?.reqGlEsVersion ?: 0) in 1 until 0x30000 -> "需要 OpenGL ES 3.0"
+        !ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_LIVE_WALLPAPER) -> "壁纸 0.2.92 起支持栖湖静态日夜背景"
+        (ctx.getSystemService(android.app.ActivityManager::class.java)?.deviceConfigurationInfo?.reqGlEsVersion ?: 0) in 1 until 0x30000 -> "请安装壁纸 0.2.92 或更新版本，栖湖会自动适配"
         Build.VERSION.SDK_INT < 29 -> "请使用 0.2.86 起的版本。使用系统字体，视频需能直接解码"
         else -> "系统满足基本要求，效果取决于场景"
     }

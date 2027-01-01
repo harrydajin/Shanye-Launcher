@@ -88,25 +88,28 @@ object ServiceProbe {
             out.add(geoStatus(res.code, configured, res.detail))
         }
 
-        if (services.releaseBase.isBlank()) {
-            val tools = AppEndpoints.toolsBase(ctx)
+        val manifest = AppEndpoints.updateManifestUrl(ctx)
+        val tools = AppEndpoints.toolsBase(ctx)
+        if (manifest.isBlank()) {
+            out.add(Item("更新与工具", true, "使用 CNB / GitHub"))
+        } else {
+            val stable = AppEndpoints.updateChannel(ctx) == AppEndpoints.CHANNEL_STABLE
+            val desktop = request(ctx, manifest, "GET", AppEndpoints.releaseToken(ctx, manifest))
+            val valid = desktop.ok && UpdateCheck.desktopManifest(desktop.body) != null
+            out.add(Item("桌面更新", valid, when {
+                desktop.ok && !valid -> "云端更新清单无效，请检查发布地址和版本信息"
+                valid -> if (stable) "云端稳定版清单可达" else "云端测试通道清单可达"
+                stable && desktop.code in listOf(404, 410) -> "云端未提供桌面，检查时将改查 CNB / GitHub"
+                else -> desktop.detail
+            }, desktop.code == 401))
             if (tools.isNotBlank()) {
                 val url = "$tools/island.json"
                 val res = request(ctx, url, "GET", AppEndpoints.toolToken(ctx, url))
                 out.add(Item("云端工具", res.ok, when (res.code) {
-                    in 200..299 -> "灵动岛清单可达，桌面更新走 CNB / GitHub"
+                    in 200..299 -> "灵动岛清单可达"
                     404, 410 -> "未提供灵动岛，检查更新时可从 CNB / GitHub 获取"
                     else -> res.detail
                 }, res.code == 401))
-            } else out.add(Item("更新与工具", true, "使用 CNB / GitHub，手动检查时联网"))
-        } else {
-            val manifest = AppEndpoints.updateManifestUrl(ctx)
-            if (manifest.isBlank()) {
-                out.add(Item("更新与工具", false, "未配置"))
-            } else {
-                val res = request(ctx, manifest, "GET", AppEndpoints.releaseToken(ctx, manifest))
-                val ok = res.code in 200..299
-                out.add(Item("更新与工具", ok, if (ok) "可达" else res.detail, res.code == 401))
             }
         }
         return out

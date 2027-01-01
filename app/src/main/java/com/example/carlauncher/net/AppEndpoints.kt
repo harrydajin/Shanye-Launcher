@@ -172,7 +172,7 @@ object AppEndpoints {
         return if (root.isBlank()) "" else "$root/geo"
     }
 
-    fun releaseBase(ctx: Context? = appCtx): String = resolvedServices(ctx).releaseBase
+    fun releaseBase(ctx: Context? = appCtx): String = ServiceConfigRules.releaseRoot(resolvedServices(ctx))
 
     /** 桌面更新与工具安装的 /car 根；未配置更新源时为空串 */
     fun carBase(ctx: Context? = appCtx): String {
@@ -278,7 +278,7 @@ object AppEndpoints {
             voiceBase = r.voiceBase,
             contentBase = r.contentBase,
             geoBase = r.geoBase,
-            releaseBase = r.releaseBase,
+            releaseBase = ServiceConfigRules.releaseRoot(r),
             voiceToken = if (r.mode == ServiceMode.CUSTOM) voiceApiToken(c) else "",
             updatedAt = s.updatedAt
         )

@@ -27,9 +27,6 @@ object VoiceEngine {
     /** 说完了的判定：连续这么久低于门限，就当这一句结束 */
     private const val TAIL_SILENCE_MS = 900
 
-    /** 一开始这么久没听到任何动静，直接放弃，别让用户对着空气等 */
-    private const val LEAD_SILENCE_MS = 5000
-
     /** 帧能量门限下限（16bit PCM 绝对幅度均值）。实际门限按开机底噪自适应 */
     private const val SPEECH_RMS = 1200.0
 
@@ -120,12 +117,12 @@ object VoiceEngine {
      * 实测说话峰值只有 -68dBFS，识别的字都糊了。VOICE_RECOGNITION 是专给识别用的，
      * 不做通话那套处理；再不行退回 MIC（最原始的一路）。
      */
-    private fun openRecord(): AudioRecord? {
+    private fun openRecord(cloud: Boolean = false): AudioRecord? {
         val minBuf = AudioRecord.getMinBufferSize(
             SR, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
         ).coerceAtLeast(SR / 4)
         // MIC 优先：VR 源会把 HAL 输入钉在 8kHz，识别和 AEC 都吃亏。
-        val sources = intArrayOf(
+        val sources = if (cloud) intArrayOf(MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC) else intArrayOf(
             MediaRecorder.AudioSource.MIC,
             MediaRecorder.AudioSource.VOICE_RECOGNITION
         )
@@ -135,7 +132,7 @@ object VoiceEngine {
                     src, SR,
                     AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT,
-                    minBuf * 4
+                    if (cloud) maxOf(64_000, minBuf * 4) else minBuf * 4
                 )
             } catch (_: SecurityException) {
                 return null
@@ -171,28 +168,49 @@ object VoiceEngine {
         watching = false
     }
 
-    /**
-     * 听一句，识别完把原始文字交给 onDone。
-     *
-     * 结束条件谁先满足算谁：说话后静音超过 [TAIL_SILENCE_MS]、总时长到 [maxMs]、
-     * Vosk 自己报句末。没听到/失败回空串，lastError 带原因。
-     * [onLevel] 每 80ms 回一次真实电平，给浮层声纹用。
-     */
+    /** 建连和加载模型都不阻塞收音。回退时仍由同一录音线程接收后半句。 */
+    internal fun startCapture(stream: SpeechStream, cloud: Boolean, muteMs: Long) {
+        Thread({
+            var rec: AudioRecord? = null
+            val frame = ShortArray(640)
+            try {
+                if (!stream.accepting) return@Thread
+                rec = openRecord(cloud) ?: return@Thread
+                rec.startRecording()
+                var skip = muteMs.coerceIn(0L, 1000L).toInt() * (SR / 1000)
+                while (stream.accepting) {
+                    val n = rec.read(frame, 0, frame.size)
+                    if (n <= 0) break
+                    // 按实际样本数消除应答尾音，不从网络连接成功时重新计时。
+                    val offset = minOf(n, skip)
+                    skip -= offset
+                    stream.append(frame, offset, n - offset)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "本轮收音失败", e)
+            } finally {
+                frame.fill(0)
+                stream.endCapture()
+                runCatching { rec?.stop() }
+                runCatching { rec?.release() }
+            }
+        }, "voice-capture").apply { isDaemon = true }.start()
+    }
+
     internal fun listenOnce(
         ctx: Context,
-        maxMs: Int = 6000,
+        openTimeoutMs: Long,
         onLevel: ((Float) -> Unit)? = null,
         onPartial: ((String) -> Unit)? = null,
         onEngine: ((String) -> Unit)? = null,
-        input: SpeechStream? = null,
-        onDone: (String) -> Unit
+        input: SpeechStream,
+        onDone: (String, Boolean) -> Unit
     ) {
         if (listening) return
         listening = true
         cancelRequested = false
         lastCancelled = false
         Thread({
-            var rec: AudioRecord? = null
             var vosk: Recognizer? = null
             var sherpaRec: OnlineRecognizer? = null
             var sherpaStream: OnlineStream? = null
@@ -211,7 +229,7 @@ object VoiceEngine {
                 if (sherpaStream == null) {
                     val m = ensureModel(ctx)
                     if (m == null) {
-                        onDone("")
+                        onDone("", false)
                         return@Thread
                     }
                     vosk = Recognizer(m, SR.toFloat())
@@ -220,27 +238,19 @@ object VoiceEngine {
                 onEngine?.invoke(engineService)
                 Log.i(TAG, "本地识别引擎=${VoiceBridge.asrServiceLabel(engineService)}")
 
-                if (input == null) {
-                    rec = openRecord()
-                    if (rec == null) {
-                        onDone("")
-                        return@Thread
-                    }
-                    rec.startRecording()
-                }
-
                 val buf = ShortArray(1024)
                 val bytes = ByteArray(2048)
                 val floats = FloatArray(1024)
                 val started = System.currentTimeMillis()
-                var heard = input != null
+                var samples = 0L
+                var heard = input.interrupt
                 var quietSince = 0L
                 var peak = 0
                 var lastLevelAt = 0L
                 // 底噪估出来之后门限跟着抬，固定门限会一直"听到声音"
                 var noiseSum = 0.0
                 var noiseFrames = 0
-                var threshold = if (input == null) SPEECH_RMS else 155.0
+                var threshold = if (!input.interrupt) SPEECH_RMS else 155.0
                 val endpoint = NavEndpoint(Dialog.choosingPlace())
                 var lastPartial = ""
                 var lastPartialAt = 0L
@@ -251,8 +261,10 @@ object VoiceEngine {
                         Log.i(TAG, "收音被用户取消")
                         break
                     }
-                    val n = input?.read(buf, 0, buf.size) ?: rec!!.read(buf, 0, buf.size)
+                    val n = input.read(buf, 0, buf.size)
                     if (n <= 0) break
+                    samples += n
+                    val audioMs = samples * 1000 / SR
                     var sum = 0.0
                     for (i in 0 until n) {
                         val v = buf[i]
@@ -264,8 +276,8 @@ object VoiceEngine {
                     if (n > 0) {
                         val rms = sum / n
                         if (rms > peak) peak = rms.toInt()
-                        val now0 = System.currentTimeMillis() - started
-                        if (input == null && now0 < NOISE_PROBE_MS) {
+                        val now0 = audioMs
+                        if (!input.interrupt && now0 < NOISE_PROBE_MS) {
                             noiseSum += rms
                             noiseFrames++
                             threshold = maxOf(SPEECH_RMS, noiseSum / noiseFrames * 3.0)
@@ -273,7 +285,7 @@ object VoiceEngine {
                             heard = true
                             quietSince = 0
                         } else if (quietSince == 0L) {
-                            quietSince = System.currentTimeMillis()
+                            quietSince = audioMs
                         }
                         // 电平回传：静音时也有底噪，声纹会轻微起伏；说话时拉开
                         if (onLevel != null && now0 - lastLevelAt >= LEVEL_INTERVAL_MS) {
@@ -288,7 +300,7 @@ object VoiceEngine {
                         vosk?.acceptWaveForm(bytes, n * 2)
                     }
 
-                    val now = System.currentTimeMillis()
+                    val now = audioMs
                     // 离线识别同样边听边出字：云端不可用时灵动岛/备用面板也能实时显示用户说的话
                     if (onPartial != null && now - lastPartialAt >= 150) {
                         lastPartialAt = now
@@ -306,16 +318,19 @@ object VoiceEngine {
                         endpoint.update(partial, now)
                         if (partial.isNotBlank() && partial != lastPartial) {
                             lastPartial = partial
+                            heard = true
+                            if (quietSince != 0L) quietSince = now
                             onPartial(partial)
                         }
                     }
-                    if (!heard && now - started > LEAD_SILENCE_MS) {
+                    if (input.replaying) continue
+                    if (!heard && now >= openTimeoutMs) {
                         lastError = "没有听到声音"
                         break
                     }
                     if (heard && quietSince > 0 && (now - quietSince > TAIL_SILENCE_MS ||
                             endpoint.canFinish(now - quietSince, now))) break
-                    if (now - started > maxMs) break
+                    if (now >= 25_000L) break
                 }
 
                 // 竞态兜底：用户点取消的那一刻，这一轮可能刚好因为静音判完、正在
@@ -324,7 +339,7 @@ object VoiceEngine {
                 if (cancelRequested) lastCancelled = true
                 if (lastCancelled) {
                     // 取消不是"没听清"：把文字留空、标记置位，让上层别弹提示
-                    onDone("")
+                    onDone("", false)
                     return@Thread
                 }
                 val raw = if (sherpaStream != null && sherpaRec != null) {
@@ -344,19 +359,17 @@ object VoiceEngine {
                 val text = normalizeWake(raw)
                 val db = if (peak <= 0) -120.0 else 20 * log10(peak / 32768.0)
                 Log.i(TAG, "识别完成 ${System.currentTimeMillis() - started}ms peak=${db.toInt()}dBFS 字数=${text.length} 引擎=${VoiceBridge.asrServiceLabel(engineService)}")
-                onDone(text)
+                onDone(text, samples > 0 && ListenPolicy.silent(heard, lastPartial, text))
             } catch (t: Throwable) {
                 if (cancelRequested) {
                     lastCancelled = true
-                    onDone("")
+                    onDone("", false)
                 } else {
                     lastError = "识别失败：${t.message}"
                     Log.w(TAG, "识别失败", t)
-                    onDone("")
+                    onDone("", false)
                 }
             } finally {
-                runCatching { rec?.stop() }
-                runCatching { rec?.release() }
                 runCatching { vosk?.close() }
                 runCatching { sherpaStream?.release() }
                 listening = false

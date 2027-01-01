@@ -73,6 +73,20 @@ class MountainWallpaperService : WallpaperService() {
             thread?.requestMusicAttach()
         }
 
+        // 旧线程释放 EGL 后才可重用 Surface。Surface 已销毁或换代时丢弃这次重启。
+        internal fun restartAfter(previous: RenderThread) {
+            android.os.Handler(mainLooper).post {
+                if (thread !== previous || !surfaceAlive || !surfaceHolder.surface.isValid) return@post
+                val bounds = surfaceHolder.surfaceFrame
+                thread = null
+                if (bounds.isEmpty) return@post
+                val next = RenderThread(this, SceneLayer(applicationContext), surfaceHolder, bounds.width(), bounds.height())
+                thread = next
+                next.setVisible(visible)
+                next.start()
+            }
+        }
+
         override fun onCreate(holder: SurfaceHolder) {
             super.onCreate(holder)
             liveEngines.add(this)
@@ -432,9 +446,91 @@ class MountainWallpaperService : WallpaperService() {
             lib.touch(down, x, y, force)
         }
 
+        private var restart = false
+        private val speed = LakeSpeed()
+        private var nextModeCheck = 0L
+
+        private fun targetMode(cap: LakeMode): LakeMode {
+            val app = applicationContext
+            val selected = LakeSupport.preferred(app, cap)
+            if (cap != LakeMode.FULL || selected == LakeMode.FULL) return selected
+            // 非栖湖场景、下一张幻灯片均继续使用原管线。
+            val key = runCatching {
+                DayNight.resolveActive(app, System.currentTimeMillis(), engine.isPreview)?.path
+                    ?: SceneStore.currentKey(app)
+            }.getOrNull()
+            if (key == LakeScene.PATH) return selected
+            if (!engine.isPreview) LakeSupport.limitedBySpeed = false
+            return LakeMode.FULL
+        }
+
+        private fun keepMode(cap: LakeMode, current: LakeMode): Boolean {
+            if (!running || restart) return false
+            // 壁纸隐藏期间不要为了判断档位而轮询幻灯片、解析文件。
+            if (!visible) return true
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now >= nextModeCheck) {
+                nextModeCheck = now + 400L
+                if (targetMode(cap) != current) restart = true
+            }
+            return !restart
+        }
+
         override fun run() {
+            val app = applicationContext
             try {
-                if (!initEgl()) return
+                val cap = LakeSupport.choose(LakeSupport.gl(app), live = true, picker = false, active = true)
+                val initial = targetMode(cap)
+                val preview = engine.isPreview
+                if (!preview) {
+                    LakeSupport.runningMode = null
+                    LakeSupport.driverFallback = false
+                }
+                if (initial == LakeMode.FULL) {
+                    try {
+                        runFull()
+                        return
+                    } catch (e: InterruptedException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        if (!running || !holder.surface.isValid) return
+                        if (!lakeFallback) throw e
+                        if (!preview) LakeSupport.driverFallback = true
+                        Log.w(TAG, "Lake GL3 unavailable, trying ES2", e)
+                    }
+                }
+                if (!running || !holder.surface.isValid) return
+                if (!preview) FrameHub.clear()
+                LakeWindow(app, holder, alive = { keepMode(cap, initial) },
+                    visible = { visible && (preview || SceneStore.isEnabled(app)) },
+                    desktop = !preview, staticOnly = initial == LakeMode.STATIC,
+                    onMode = { mode ->
+                        if (!preview) {
+                            LakeSupport.runningMode = mode
+                            if (mode != initial) LakeSupport.driverFallback = true
+                            if (mode == LakeMode.STATIC) {
+                                WallpaperPerfMonitor.onEngineLoaded("lake_static")
+                                WallpaperPerfMonitor.pause()
+                            }
+                            Log.i(TAG, "Lake desktop mode=$mode")
+                        }
+                    }
+                ).render(cap != LakeMode.STATIC)
+            } catch (_: InterruptedException) {
+                Log.i(TAG, "render thread interrupted")
+            } catch (t: Throwable) {
+                Log.e(TAG, "render thread failed", t)
+            } finally {
+                if (restart && running) engine.restartAfter(this)
+            }
+        }
+
+        private var lakeFallback = true
+
+        private fun runFull() {
+            try {
+                check(initEgl()) { "GLES 3 wallpaper window unavailable" }
+                lakeFallback = false
                 val appCtx = applicationContext
                 SceneStore.retireOldSamples(appCtx)
                 // 系统确认页可以预览默认场景，确认前不改动桌面开关。
@@ -463,9 +559,10 @@ class MountainWallpaperService : WallpaperService() {
                 while (running) {
                     if (!holder.surface.isValid) break
                     if (!visible) {
+                        speed.reset()
                         lastVideoDrawAt = -1L
                         cancelPendingMirrorPbo()
-                        WallpaperPerfMonitor.pause()
+                        if (!systemPreview) WallpaperPerfMonitor.pause()
                         syncVideoPlayback(false)
                         Thread.sleep(80)
                         continue
@@ -510,6 +607,10 @@ class MountainWallpaperService : WallpaperService() {
                     // 已经开始 1500ms 过渡后，壁纸还晚最多 1s 才启动，看起来像两套时长。
                     if (now - lastPrefCheck >= 200L) {
                         lastPrefCheck = now
+                        if (targetMode(LakeMode.FULL) != LakeMode.FULL) {
+                            restart = true
+                            return
+                        }
                         checkSceneChange(appCtx, now)
                     }
                     // 性能超限时临时降级磨砂输出，恢复后再还原用户设置
@@ -531,8 +632,9 @@ class MountainWallpaperService : WallpaperService() {
                     }
                     // 关闭「启用壁纸」后不再使用任何壁纸：暂停渲染，等重新启用并选好壁纸再恢复
                     if (!enabledNow || (!loadedLandscape && loadedPath == null)) {
+                        speed.reset()
                         cancelPendingMirrorPbo()
-                        WallpaperPerfMonitor.pause()
+                        if (!systemPreview) WallpaperPerfMonitor.pause()
                         syncVideoPlayback(false)
                         if (FrameHub.latest != null) FrameHub.clear()
                         Thread.sleep(120)
@@ -552,7 +654,22 @@ class MountainWallpaperService : WallpaperService() {
                         maybePublishLandscapeMirror(now)
                         mtDirty = false
                         frames++
-                        WallpaperPerfMonitor.onFrame(landscapeTag, width, height)
+                        if (!systemPreview) {
+                            val fps = WallpaperPerfMonitor.onFrame(landscapeTag, width, height)
+                            if (lake != null) {
+                                LakeSupport.runningMode = LakeMode.FULL
+                                if (transStartElapsed > 0L || timeCrossActive) speed.reset()
+                                else if (fps != null && speed.sample(fps, LakeSupport.choice(appCtx) == LakeChoice.AUTO)) {
+                                    LakeSupport.limitedBySpeed = true
+                                    Log.i(TAG, "Lake sustained low FPS, switching to compatibility")
+                                    restart = true
+                                    return
+                                }
+                            } else {
+                                LakeSupport.runningMode = null
+                                speed.reset()
+                            }
+                        }
                         frameIdleWait(frameStart, MT_FRAME_MS)
                         continue
                     }
@@ -742,7 +859,11 @@ class MountainWallpaperService : WallpaperService() {
                     }
 
                     frames++
-                    WallpaperPerfMonitor.onFrame(if (loadedVideo) "video" else "scene", width, height)
+                    if (!systemPreview) {
+                        LakeSupport.runningMode = null
+                        speed.reset()
+                        WallpaperPerfMonitor.onFrame(if (loadedVideo) "video" else "scene", width, height)
+                    }
                     if (frames == 1L || frames == 60L || frames == 600L) {
                         Log.i(TAG, "frame $frames ok, err=${GLES20.glGetError()}, grade=${grade.joinToString { "%.2f".format(it) }}")
                     }
@@ -761,10 +882,6 @@ class MountainWallpaperService : WallpaperService() {
                     if (targetMs == 0L) frameClock.awaitNext()
                 }
                 Log.i(TAG, "render loop exit, frames=$frames")
-            } catch (e: InterruptedException) {
-                Log.i(TAG, "render thread interrupted")
-            } catch (t: Throwable) {
-                Log.e(TAG, "render thread failed", t)
             } finally {
                 if (display != EGL14.EGL_NO_DISPLAY && context != EGL14.EGL_NO_CONTEXT) {
                     EGL14.eglMakeCurrent(display, windowSurface, windowSurface, context)
@@ -778,7 +895,7 @@ class MountainWallpaperService : WallpaperService() {
                     releaseGl()
                 }
                 releaseEgl()
-                WallpaperPerfMonitor.pause()
+                if (!engine.isPreview) WallpaperPerfMonitor.pause()
                 if (ownsMusic()) WallpaperMusic.detach()
             }
         }
@@ -842,7 +959,7 @@ class MountainWallpaperService : WallpaperService() {
             val glVersion = GLES20.glGetString(GLES20.GL_VERSION) ?: ""
             val glRenderer = GLES20.glGetString(GLES20.GL_RENDERER) ?: ""
             Log.i(TAG, "EGL ready: $glVersion / $glRenderer")
-            WallpaperPerfMonitor.setRenderer(glRenderer)
+            LakeGraphics.capture(!engine.isPreview)
             return true
         }
 
@@ -1496,7 +1613,7 @@ class MountainWallpaperService : WallpaperService() {
                 loadedPath = file.absolutePath
                 loadedStamp = file.lastModified() to file.length()
                 loadedLandscape = false
-                WallpaperPerfMonitor.onEngineLoaded("scene")
+                if (!engine.isPreview) WallpaperPerfMonitor.onEngineLoaded("scene")
                 val caps = SceneCapabilities.capabilities(file)
                 loadedCarNight = caps.supportsCarNight
                 loadedCarTime = caps.supportsCarTimeOfDay
@@ -1950,7 +2067,7 @@ class MountainWallpaperService : WallpaperService() {
                 loadedPath = file.absolutePath
                 loadedStamp = file.lastModified() to file.length()
                 loadedVideo = true
-                WallpaperPerfMonitor.onEngineLoaded("video")
+                if (!engine.isPreview) WallpaperPerfMonitor.onEngineLoaded("video")
                 if (ownsMusic()) {
                     WallpaperMusic.onVideoLoaded(
                         applicationContext, videoHasAudioTrack, visible, musicTitle(applicationContext)
@@ -2225,7 +2342,7 @@ class MountainWallpaperService : WallpaperService() {
                 loadedPath = key
                 loadedStamp = null
                 loadedLandscape = true
-                WallpaperPerfMonitor.onEngineLoaded(landscapeTag)
+                if (!engine.isPreview) WallpaperPerfMonitor.onEngineLoaded(landscapeTag)
                 if (ownsMusic()) {
                     WallpaperMusic.onNoMusicLoaded(applicationContext, visible, musicTitle(appCtx))
                 }
@@ -2233,6 +2350,10 @@ class MountainWallpaperService : WallpaperService() {
             } catch (t: Throwable) {
                 Log.e(TAG, "loadLandscape failed: $key", t)
                 if (ownsMusic()) WallpaperMusic.detach()
+                if (key == LakeScene.PATH) {
+                    lakeFallback = true
+                    throw t
+                }
             }
         }
 
@@ -2552,7 +2673,10 @@ class MountainWallpaperService : WallpaperService() {
             }
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
             renderLandscape(now)
-            EGL14.eglSwapBuffers(display, windowSurface)
+            if (!EGL14.eglSwapBuffers(display, windowSurface) && lake != null) {
+                lakeFallback = true
+                error("Lake swap failed")
+            }
         }
 
         /** 在背景之上叠加飞鸟与夜间闪烁星星 */

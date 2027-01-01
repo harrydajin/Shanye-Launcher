@@ -71,9 +71,14 @@ object ServiceConfigRules {
 
     fun sameHttpsOrigin(base: String, target: String) = ServiceConfigWire.sameHttpsOrigin(base, target)
 
-    fun toolsBase(services: ResolvedServices): String {
+    /** 桌面和工具共用发布源。只在使用时回退，不改变保存的地址和已有登录凭据的作用域。 */
+    fun releaseRoot(services: ResolvedServices): String {
         if (services.mode != ServiceMode.CUSTOM) return ""
-        val root = services.releaseBase.ifBlank { services.contentBase }.ifBlank { services.voiceBase }
+        return services.releaseBase.ifBlank { services.contentBase }.ifBlank { services.voiceBase }
+    }
+
+    fun toolsBase(services: ResolvedServices): String {
+        val root = releaseRoot(services)
         return if (root.isBlank()) "" else "$root/car/tools"
     }
 

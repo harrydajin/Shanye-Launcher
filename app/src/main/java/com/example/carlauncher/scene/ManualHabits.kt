@@ -28,8 +28,9 @@ internal object ManualHabits {
     private var soundJob: Job? = null
     private var pair: Pair<String,Long>? = null
     private var dimmed: Pair<WeakReference<Window>,Float>? = null
-    private data class Change(val from: Int, val to: Int, val max: Int, val car: Boolean)
-    private var changed: Change? = null
+    private var changed: TripVolume? = null
+    private var restoreJob: Job? = null
+    private var beginJob: Job? = null
     private var adjustedLight = false
     private var adjustedVolume = false
     private var ignored by mutableStateOf(emptySet<String>())
@@ -82,7 +83,7 @@ internal object ManualHabits {
         if (enable && p !in suggestions()) return
         if (!enable) {
             dismiss(p)
-            if (p.kind == PatternKind.VOLUME) endTrip()
+            if (p.kind == PatternKind.VOLUME) endTrip(allowWait = false)
             if (p.kind == PatternKind.DIM) restoreLight()
             if (shortcut == p) shortcut = null
         }
@@ -199,39 +200,77 @@ internal object ManualHabits {
     }.getOrDefault(false)
     fun volume(car:Boolean) {
         scope.launch {
+            restoreJob?.cancel()
+            beginJob?.cancel()
             adjustedVolume = adjustedVolume || changed != null
             changed = null
             soundJob?.cancel()
             if (!allowed() || !activeNav()) return@launch
-            soundJob = scope.launch {
+            soundJob = scope.launch sample@{
                 delay(650)
-                if (!activeNav() || CarBt.state.value in 3..5 || NavGuard.status.value.ducked) return@launch
-                val r = read(car) ?: return@launch
+                if (!activeNav() || CarBt.state.value in 3..5 || NavGuard.status.value.ducked) return@sample
+                val r = read(car) ?: return@sample
                 val level = (r.index * 20f / r.max).roundToInt() * 5
                 record(PatternKind.VOLUME, (if (car) "car:" else "system:") + level, adjustedVolume)
                 adjustedVolume = false
             }
         }
     }
-    private fun blocked() = CarBt.state.value in 3..5 || NavGuard.status.value.let { it.ducked || it.speaking }
+    private fun blocked() = CarBt.state.value in 3..5 ||
+        NavGuard.status.value.let { it.ducked || it.speaking } ||
+        com.example.carlauncher.voice.VoiceLinkHub.holdsPlayback()
+
     fun navigate() {
+        restoreJob?.cancel()
+        beginJob?.cancel()
         val p = current(PatternKind.VOLUME) ?: return
-        if (!activeNav() || blocked() || SceneAssistant.isPaused() || changed != null || soundJob?.isActive == true) return
+        if (!activeNav() || SceneAssistant.isPaused() || changed != null || soundJob?.isActive == true) return
         val car = p.value.startsWith("car:")
-        val r = read(car) ?: return
-        val target = (r.max * p.number / 100f).roundToInt()
-        if (target in 1 until r.index && write(car,target)) changed = Change(r.index,target,r.max,car)
+        val initial = read(car) ?: return
+        val target = (initial.max * p.number / 100f).roundToInt()
+        if (target !in 1 until initial.index) return
+        // 语音确认出发或第一句导航播报可能仍在进行。只短等，期间的手动调整优先。
+        beginJob = scope.launch {
+            val start = android.os.SystemClock.elapsedRealtime()
+            while (blocked()) {
+                if (android.os.SystemClock.elapsedRealtime() - start >= 5000L) return@launch
+                delay(250L)
+            }
+            if (!activeNav() || SceneAssistant.isPaused() || current(PatternKind.VOLUME) != p) return@launch
+            val now = read(car) ?: return@launch
+            if (now.index == initial.index && now.max == initial.max && write(car, target))
+                changed = TripVolume(initial.index, target, initial.max, car)
+        }
     }
-    fun endTrip() {
+
+    fun endTrip(allowWait: Boolean = true) {
+        beginJob?.cancel()
+        restoreJob?.cancel()
         val c = changed ?: return
-        changed = null
-        val r = read(c.car) ?: return
-        if (r.index == c.to && r.max == c.max && !blocked()) write(c.car,c.from)
+        val start = android.os.SystemClock.elapsedRealtime()
+        restoreJob = scope.launch {
+            while (changed === c) {
+                // 新一段导航已经开始时继续沿用本次降音，等下一次结束再判断。
+                if (allowWait && activeNav()) return@launch
+                val r = read(c.car)
+                val elapsed = android.os.SystemClock.elapsedRealtime() - start
+                when (c.decision(r?.index, r?.max, blocked(), elapsed)) {
+                    TripVolume.Action.DROP -> break
+                    TripVolume.Action.RESTORE -> {
+                        if (write(c.car, c.from)) break
+                    }
+                    TripVolume.Action.WAIT -> Unit
+                }
+                if (!allowWait) break
+                delay(if (elapsed < 5000L) 350L else 1000L)
+            }
+            if (changed === c) changed = null
+        }
     }
     fun stop() {
         cancelLearning()
         pending = null
         restoreLight()
-        endTrip()
+        endTrip(allowWait = false)
     }
 }

@@ -15,6 +15,13 @@ import com.example.carlauncher.theme.ThemePrefs
 class LiveWallpaperModeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         when (intent?.action) {
+            ACTION_LAKE_BACKGROUND -> {
+                if (!isOrderedBroadcast) return
+                if (intent.hasExtra("enabled") &&
+                    !Wallpaper.setLakeStill(context, intent.getBooleanExtra("enabled", false))) return
+                resultCode = android.app.Activity.RESULT_OK
+                getResultExtras(true).putBoolean("enabled", Wallpaper.lakeStill(context))
+            }
             ACTION_ENABLE_LIVE -> {
                 Wallpaper.setSystemLive(context)
                 runCatching {
@@ -33,6 +40,7 @@ class LiveWallpaperModeReceiver : BroadcastReceiver() {
     }
 
     companion object {
+        const val ACTION_LAKE_BACKGROUND = "com.example.carlauncher.action.LAKE_BACKGROUND"
         const val ACTION_ENABLE_LIVE = "com.example.carlauncher.action.ENABLE_SYSTEM_LIVE"
         const val ACTION_DISABLE_LIVE = "com.example.carlauncher.action.DISABLE_SYSTEM_LIVE"
     }

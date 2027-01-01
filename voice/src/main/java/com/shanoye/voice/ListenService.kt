@@ -57,10 +57,11 @@ class ListenService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private val turns = ListenTurns()
     private var input: SpeechStream? = null
+    private var openMs = 9000L
     private fun releaseInput() {
         val stream = input ?: return
         input = null
-        WakeService.releaseInterrupt(stream)
+        if (stream.interrupt) WakeService.releaseInterrupt(stream) else stream.close()
     }
 
     // 与 onStartCommand 和 onDestroy 同在主线程，取消与完成不能交错。
@@ -205,6 +206,11 @@ class ListenService : Service() {
         VoiceOutputDuck.enable(this, VoiceBridge.duckPercent(this))
         PluginReport.listening(this, currentAsrService)
 
+        openMs = ListenPolicy.openMs(Dialog.choosingPlace(), Dialog.isContinuation())
+        val stream = input ?: SpeechStream(interrupt = false).also {
+            input = it
+            VoiceEngine.startCapture(it, cloudAvailable, muteMs)
+        }
         if (cloudAvailable) {
             com.shanoye.voice.net.RelayIat.start(
                 this,
@@ -216,13 +222,8 @@ class ListenService : Service() {
                     PluginReport.partial(this, partial, currentAsrService)
                 },
                 onLevel = { lv -> if (turns.current(id)) VoiceBridge.sendLevel(this, lv) },
-                // 续麦（上一句已经答完，接着听）只给 3 秒：用户不开口就是不想说了，
-                // 不该把浮层挂在那一等九秒。首次唤醒/点麦克风才给足 9 秒。
-                openTimeoutMs = if (Dialog.choosingPlace()) 7000L else if (Dialog.isContinuation()) 3000L else 9000L,
-                // 唤醒应答「我在」还在播时，麦克风已经开了，这段录到的是自己。
-                // WakeService 会把应答时长捎过来，这里原样透传，让它别进识别。
-                muteMs = muteMs,
-                input = input,
+                openTimeoutMs = openMs,
+                input = stream,
                 onReady = {
                     main.post { if (turns.current(id)) switchAsrService(VoiceBridge.ASR_CLOUD_XFYUN) }
                 }
@@ -235,8 +236,13 @@ class ListenService : Service() {
                     Log.w("ListenService", "讯飞听写失败（kind=$kind msg=$message），回退本地识别")
                     main.post {
                         if (!turns.current(id)) return@post
-                        notifyCloudAsrIssue(this, kind, message)
-                        localListen(id)
+                        if (kind == "microphone") {
+                            Toast.makeText(this, "未收到麦克风音频，请检查录音权限或设备占用", Toast.LENGTH_SHORT).show()
+                            onSpeechResult(id, "", noSpeech = true)
+                        } else {
+                            notifyCloudAsrIssue(this, kind, message)
+                            localListen(id)
+                        }
                     }
                 }
             }
@@ -250,10 +256,12 @@ class ListenService : Service() {
         if (!turns.current(id)) return
         // 云端识别失败回退、或 Sherpa 加载失败切到 Vosk 时，及时更新界面标签
         switchAsrService(VoiceEngine.preferredLocalService(this))
-        input?.rewind()
+        val stream = input ?: return
+        stream.rewind()
         VoiceEngine.listenOnce(
             this,
-            input = input,
+            input = stream,
+            openTimeoutMs = openMs,
             // 真实电平回传，桌面浮层的声纹跟着音量起伏
             onLevel = { lv -> if (turns.current(id)) VoiceBridge.sendLevel(this, lv) },
             // 本地识别也边说边回传中间结果，未登录/断网时灵动岛仍能实时显示说的话
@@ -265,7 +273,7 @@ class ListenService : Service() {
             onEngine = { service ->
                 main.post { if (turns.current(id)) switchAsrService(service) }
             }
-        ) { text -> onSpeechResult(id, text) }
+        ) { text, silent -> onSpeechResult(id, text, silent) }
     }
 
     /** 切换本轮识别服务标识并同步桌面；相同则忽略 */

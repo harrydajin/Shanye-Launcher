@@ -236,14 +236,13 @@ fun DynamicIslandContent(
     // 整体缩放：文本、图标、内边距和胶囊尺寸随同倍率放大；小屏按可用宽高自动限幅，
     // 避免 9 寸/小分辨率屏上展开面板超出屏幕或盖住顶栏两侧的时间与状态图标。
     val base = LocalDensity.current
-    var prefScale by remember { mutableStateOf(Prefs.scale(ctx)) }
-    LaunchedEffect(screenOn) {
-        if (!screenOn) return@LaunchedEffect
-        while (isActive) {
-            val s = Prefs.scale(ctx)
-            if (s != prefScale) prefScale = s
-            delay(320)
+    var prefScale by remember(ctx) { mutableStateOf(Prefs.scale(ctx)) }
+    DisposableEffect(ctx) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            prefScale = Prefs.scale(ctx)
         }
+        Prefs.addChangeListener(ctx, listener)
+        onDispose { Prefs.removeChangeListener(ctx, listener) }
     }
     val dm = ctx.resources.displayMetrics
     val maxScale = remember(dm.widthPixels, dm.heightPixels, base.density) {
@@ -725,20 +724,6 @@ internal fun DynamicIslandContentBody(
         }
     }
 
-    // 媒体时间线本地插值：两次 700ms 状态推送之间按本地单调时钟平滑推进，避免进度条和歌词一卡一卡
-    var localClockMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    // 暂停时媒体位置只会随推送变化，展开面板也无需每秒触发十次重组。
-    val localClockOn = screenOn && media.isPlaying
-    LaunchedEffect(localClockOn, expanded) {
-        if (!localClockOn) return@LaunchedEffect
-        localClockMs = SystemClock.elapsedRealtime()
-        while (isActive) {
-            delay(if (expanded) 100L else 260L)
-            localClockMs = SystemClock.elapsedRealtime()
-        }
-    }
-    val shownMedia = remember(media, localClockMs) { media.withLocalPosition(localClockMs) }
-
     // 系统瞬态 HUD：音量 / 亮度 / WLAN / 蓝牙变化时，在收起胶囊里短暂展示 1.6 秒
     val prevSystem = remember { androidx.compose.runtime.mutableStateOf<IslandSystem?>(null) }
     LaunchedEffect(
@@ -1175,6 +1160,22 @@ internal fun DynamicIslandContentBody(
     val pinnedExtraW = if (pinnedReserveActive) 7.dp + pinnedChipW else 0.dp
     val idleBaseW = if (weather.hasData && weather.tempC != null) 246.dp else 184.dp
     val idleW = idleBaseW + if (pinnedReserveActive) 8.dp + pinnedChipW else 0.dp
+    // 仅可见的进度条和逐行歌词需要本地插值。导航小封面、控制页等直接采用宿主状态。
+    val clockPeriod = PanelPolicy.clockMs(screenOn, media.isPlaying, expanded,
+        progress = !voiceShown && navPick == null && !weatherOpen && !historyOpen &&
+            (tab == IslandTab.MEDIA || tab == IslandTab.OVERVIEW),
+        lyrics = !midActive && mode == IslandMode.MEDIA && lyricsOn && media.lyricWindow.isNotEmpty())
+    var localClockMs by remember(clockPeriod) { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(clockPeriod) {
+        if (clockPeriod == 0L) return@LaunchedEffect
+        while (isActive) {
+            delay(clockPeriod)
+            localClockMs = SystemClock.elapsedRealtime()
+        }
+    }
+    val shownMedia = remember(media, clockPeriod, localClockMs) {
+        if (clockPeriod > 0L) media.withLocalPosition(localClockMs) else media
+    }
     val widestLyricText = media.widestLyric.ifBlank { media.lyric }
     val lyricsActive = lyricsOn && widestLyricText.isNotBlank()
     val plainMediaText = listOf(media.title, media.artist).filter { it.isNotBlank() }.joinToString("  ·  ")

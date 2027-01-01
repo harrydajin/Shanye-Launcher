@@ -79,6 +79,82 @@ object SystemLiveWallpaper {
     const val OWN_PKG = "com.example.carwallpaper"
     const val OWN_SERVICE = "com.example.carwallpaper.MountainWallpaperService"
     private const val STATE_URI = "content://com.example.carwallpaper.state"
+    private val stateUri = android.net.Uri.parse(STATE_URI)
+    private val inFlight = java.util.concurrent.atomic.AtomicInteger()
+    @Volatile private var replacing = false
+    @Volatile private var retryAt = 0L
+    @Volatile private var lifetime: android.os.IBinder? = null
+    private val lifetimeLock = Any()
+
+    private fun providerGone(token: android.os.IBinder) = synchronized(lifetimeLock) {
+        if (lifetime === token) {
+            retryAt = android.os.SystemClock.elapsedRealtime() + 2500L
+            lifetime = null
+        }
+    }
+
+    // 外部安装器不经过工具页。旧系统收到进程死亡通知后给包管理器留出替换时间。
+    private fun watchProvider(token: android.os.IBinder) {
+        if (lifetime === token) return
+        synchronized(lifetimeLock) {
+            if (lifetime === token) return
+            lifetime = token
+            try {
+                token.linkToDeath({ providerGone(token) }, 0)
+            } catch (_: android.os.RemoteException) {
+                providerGone(token)
+            }
+        }
+    }
+
+    /** 安装期间不能让磨砂读帧等轮询再次启动正在被替换的 Provider。 */
+    internal suspend fun replacePackage(install: suspend () -> Int): Int {
+        replacing = true
+        try {
+            kotlinx.coroutines.withTimeoutOrNull(1200L) {
+                while (inFlight.get() > 0) kotlinx.coroutines.delay(40)
+            }
+            return install()
+        } finally {
+            retryAt = android.os.SystemClock.elapsedRealtime() + 1500L
+            replacing = false
+        }
+    }
+
+    // 不让桌面与壁纸进程绑定生死。更新、进程回收时跳过本次读取，不重放控制命令。
+    private fun <T> withProvider(ctx: Context, read: (android.content.ContentProviderClient) -> T?): T? {
+        if (replacing || android.os.SystemClock.elapsedRealtime() < retryAt) return null
+        val token = lifetime
+        if (token != null && !token.isBinderAlive) {
+            providerGone(token)
+            return null
+        }
+        inFlight.incrementAndGet()
+        try {
+            if (replacing || android.os.SystemClock.elapsedRealtime() < retryAt) return null
+            val client = ctx.contentResolver.acquireUnstableContentProviderClient(stateUri)
+            if (client == null) {
+                retryAt = android.os.SystemClock.elapsedRealtime() + 1500L
+                return null
+            }
+            return client.use(read)
+        } catch (_: android.os.RemoteException) {
+            retryAt = android.os.SystemClock.elapsedRealtime() + 1500L
+            return null
+        } finally {
+            inFlight.decrementAndGet()
+        }
+    }
+
+    private fun stateCall(ctx: Context, method: String, arg: String?, extras: android.os.Bundle?) =
+        withProvider(ctx) { it.call(method, arg, extras) }?.also { result ->
+            if (android.os.Build.VERSION.SDK_INT <= 27) {
+                result.getBinder("wallpaper_lifetime")?.let { watchProvider(it) }
+            }
+        }
+
+    internal fun activeSceneId(ctx: Context): String? =
+        stateCall(ctx, "active_scene_id", null, null)?.getString("id")?.takeIf { it.isNotBlank() }
 
     /** 桌面窗口底色，和 Theme.CarLauncher 的 windowBackground 保持一致 */
     private const val STATIC_WINDOW_BG = 0xFF070A0E.toInt()
@@ -103,10 +179,10 @@ object SystemLiveWallpaper {
     /** 读取自研壁纸的昼夜状态：true=应用夜间浅字色板；没装/未启用/查询失败返回 null */
     fun readOwnNight(ctx: Context): Boolean? = runCatching {
         if (!isOwnActive(ctx)) return@runCatching null
-        ctx.contentResolver.query(
-            android.net.Uri.parse(STATE_URI), arrayOf("is_night", "brightness"), null, null, null
-        )?.use { c ->
-            if (c.moveToFirst()) c.getInt(0) == 1 || c.getFloat(1) < 0.72f else null
+        withProvider(ctx) { client ->
+            client.query(stateUri, arrayOf("is_night", "brightness"), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getInt(0) == 1 || c.getFloat(1) < 0.72f else null
+            }
         }
     }.getOrNull()
 
@@ -125,9 +201,7 @@ object SystemLiveWallpaper {
         assumeActive: Boolean = false
     ): LiveMirrorFrame? = runCatching {
         if (!assumeActive && !isOwnActive(ctx)) return@runCatching null
-        val b = ctx.contentResolver.call(
-            android.net.Uri.parse(STATE_URI),
-            "get_frame",
+        val b = stateCall(ctx, "get_frame",
             sinceVersion.coerceAtLeast(0L).toString(),
             null
         ) ?: return@runCatching null
@@ -145,9 +219,7 @@ object SystemLiveWallpaper {
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O_MR1) {
             return@runCatching null
         }
-        val b = ctx.contentResolver.call(
-            android.net.Uri.parse(STATE_URI), "mirror_meta", null, null
-        ) ?: return@runCatching null
+        val b = stateCall(ctx, "mirror_meta", null, null) ?: return@runCatching null
         if (!b.getBoolean("ok", false)) return@runCatching null
         MirrorMeta(
             version = b.getLong("version", 0L),
@@ -164,9 +236,7 @@ object SystemLiveWallpaper {
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O_MR1) {
             return@runCatching null
         }
-        val b = ctx.contentResolver.call(
-            android.net.Uri.parse(STATE_URI), "mirror_generation", null, null
-        ) ?: return@runCatching null
+        val b = stateCall(ctx, "mirror_generation", null, null) ?: return@runCatching null
         if (!b.getBoolean("ok", false)) return@runCatching null
         b.getInt("generation", 0).takeIf { it != 0 }
     }.getOrNull()
@@ -176,9 +246,7 @@ object SystemLiveWallpaper {
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O_MR1) {
             return@runCatching null
         }
-        val b = ctx.contentResolver.call(
-            android.net.Uri.parse(STATE_URI), "mirror_shm", null, null
-        ) ?: return@runCatching null
+        val b = stateCall(ctx, "mirror_shm", null, null) ?: return@runCatching null
         if (!b.getBoolean("ok", false)) return@runCatching null
         @Suppress("DEPRECATION")
         val shm = b.getParcelable<android.os.SharedMemory>("shm") ?: return@runCatching null
@@ -195,9 +263,7 @@ object SystemLiveWallpaper {
     /** 读取山野壁纸的磨砂镜像配置（输出分辨率 + 模糊半径 + 刷新帧率）；旧版本壁纸或失败时返回 null */
     fun readFrostConfig(ctx: Context): LiveFrostConfig? = runCatching {
         if (!isOwnActive(ctx)) return@runCatching null
-        val b = ctx.contentResolver.call(
-            android.net.Uri.parse(STATE_URI), "get_frost_config", null, null
-        ) ?: return@runCatching null
+        val b = stateCall(ctx, "get_frost_config", null, null) ?: return@runCatching null
         if (!b.getBoolean("ok", false)) return@runCatching null
         val w = b.getInt("mirror_width", 0)
         val r = b.getInt("blur_radius", 0)
@@ -211,7 +277,7 @@ object SystemLiveWallpaper {
     /** 仅在山野壁纸生效时发出切换请求。壁纸进程最终检查开关和当前可用列表。 */
     fun stepSlideshow(ctx: Context, previous: Boolean): SlideResult = runCatching {
         if (!isOwnActive(ctx)) return@runCatching SlideResult("请先使用山野动态壁纸")
-        val result = ctx.contentResolver.call(android.net.Uri.parse(STATE_URI), "slideshow_step",
+        val result = stateCall(ctx, "slideshow_step",
             if (previous) "previous" else "next", null)
         when (result?.getString("status")) {
             "CHANGED" -> SlideResult(if (previous) "已切到上一张壁纸" else "已切到下一张壁纸", true)
@@ -225,9 +291,7 @@ object SystemLiveWallpaper {
     /** 读取山野壁纸当前音乐状态；旧版本壁纸或未运行时返回 null */
     fun readOwnMusicState(ctx: Context, assumeActive: Boolean = false): LiveMusicState? = runCatching {
         if (!assumeActive && !isOwnActive(ctx)) return@runCatching null
-        val b = ctx.contentResolver.call(
-            android.net.Uri.parse(STATE_URI), "music_state", null, null
-        ) ?: return@runCatching null
+        val b = stateCall(ctx, "music_state", null, null) ?: return@runCatching null
         if (!b.getBoolean("ok", false)) return@runCatching null
         LiveMusicState(
             active = b.getBoolean("active", false),
@@ -242,9 +306,7 @@ object SystemLiveWallpaper {
     /** 点击状态栏壁纸音乐图标：切换播放/暂停 */
     fun toggleOwnMusic(ctx: Context): LiveMusicState? = runCatching {
         if (!isOwnActive(ctx)) return@runCatching null
-        val b = ctx.contentResolver.call(
-            android.net.Uri.parse(STATE_URI), "music_toggle", null, null
-        ) ?: return@runCatching null
+        val b = stateCall(ctx, "music_toggle", null, null) ?: return@runCatching null
         if (!b.getBoolean("ok", false)) return@runCatching null
         LiveMusicState(
             active = b.getBoolean("active", false),
@@ -262,9 +324,7 @@ object SystemLiveWallpaper {
      */
     fun setOwnMusicEnabled(ctx: Context, enabled: Boolean): Boolean? = runCatching {
         if (!isOwnInstalled(ctx)) return@runCatching null
-        val b = ctx.contentResolver.call(
-            android.net.Uri.parse(STATE_URI),
-            "set_music_enabled",
+        val b = stateCall(ctx, "set_music_enabled",
             if (enabled) "1" else "0",
             null
         ) ?: return@runCatching null
@@ -274,18 +334,14 @@ object SystemLiveWallpaper {
     /** 语音会话开始：临时暂停山野壁纸音乐，返回本次是否确实暂停了播放 */
     fun pauseOwnMusicForVoice(ctx: Context): Boolean = runCatching {
         if (!isOwnInstalled(ctx)) return@runCatching false
-        val b = ctx.contentResolver.call(
-            android.net.Uri.parse(STATE_URI), "music_voice_pause", null, null
-        ) ?: return@runCatching false
+        val b = stateCall(ctx, "music_voice_pause", null, null) ?: return@runCatching false
         b.getBoolean("ok", false) && b.getBoolean("paused", false)
     }.getOrDefault(false)
 
     /** 语音会话结束：恢复被语音临时暂停的山野壁纸音乐 */
     fun resumeOwnMusicForVoice(ctx: Context): Boolean = runCatching {
         if (!isOwnInstalled(ctx)) return@runCatching false
-        val b = ctx.contentResolver.call(
-            android.net.Uri.parse(STATE_URI), "music_voice_resume", null, null
-        ) ?: return@runCatching false
+        val b = stateCall(ctx, "music_voice_resume", null, null) ?: return@runCatching false
         b.getBoolean("ok", false) && b.getBoolean("resumed", false)
     }.getOrDefault(false)
 
@@ -299,9 +355,7 @@ object SystemLiveWallpaper {
             val extras = android.os.Bundle().apply {
                 if (night != null) putBoolean("night", night)
             }
-            ctx.contentResolver.call(
-                android.net.Uri.parse(STATE_URI), "set_mode", mode, extras
-            )
+            stateCall(ctx, "set_mode", mode, extras)
         }
     }
 

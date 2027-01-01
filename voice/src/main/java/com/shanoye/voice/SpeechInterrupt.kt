@@ -64,34 +64,84 @@ internal class SpeechInterrupt(val id: Int, private val onSpeech: () -> Unit) {
 }
 
 /** Keep the beginning, including audio captured during the ASR handshake. */
-internal class SpeechStream {
+internal class SpeechStream(val interrupt: Boolean = true) {
     private val lock = Object()
-    private val pcm = ShortArray(16000 * 28)
+    // 一轮上限 25 秒，另留 3 秒给建连。仅保存在内存中，结束或取消立即清零。
+    // 每秒按需分配 32 KiB，短命令不用为最长一句话预留整块数组。
+    private val blockSize = 16000
+    private val pcm = arrayOfNulls<ShortArray>(28)
+    private val capacity = pcm.size * blockSize
     private var end = 0
     private var cursor = 0
     private var closed = false
+    private var sealed = false
+    private var replayUntil = 0
+    val accepting get() = synchronized(lock) { !closed && !sealed && end < capacity }
+    val replaying get() = synchronized(lock) { cursor < replayUntil }
 
     fun append(src: ShortArray, offset: Int = 0, length: Int = src.size) = synchronized(lock) {
-        if (closed || length <= 0) return@synchronized
-        val n = minOf(pcm.size - end, length)
-        src.copyInto(pcm, end, offset, offset + n)
-        end += n
+        if (closed || sealed || length <= 0) return@synchronized
+        var copied = 0
+        while (copied < length && end < capacity) {
+            val index = end / blockSize
+            val start = end % blockSize
+            val n = minOf(blockSize - start, length - copied)
+            val block = pcm[index] ?: ShortArray(blockSize).also { pcm[index] = it }
+            src.copyInto(block, start, offset + copied, offset + copied + n)
+            copied += n
+            end += n
+        }
         lock.notifyAll()
     }
 
     fun read(buf: ShortArray, offset: Int, length: Int): Int = synchronized(lock) {
-        if (end == cursor && !closed && end < pcm.size) lock.wait(650L)
+        if (end == cursor && accepting) lock.wait(if (cursor == 0 && !interrupt) 2500L else 650L)
         if (closed || end == cursor) return@synchronized -1
         val n = minOf(length, end - cursor)
-        pcm.copyInto(buf, offset, cursor, cursor + n)
-        cursor += n
+        var copied = 0
+        while (copied < n) {
+            val start = cursor % blockSize
+            val count = minOf(n - copied, blockSize - start)
+            pcm[cursor / blockSize]!!.copyInto(buf, offset + copied, start, start + count)
+            copied += count
+            cursor += count
+        }
         n
     }
 
-    fun rewind() = synchronized(lock) { cursor = 0 }
+    private fun eraseFrom(position: Int) {
+        for (index in position / blockSize until pcm.size) {
+            val start = (position - index * blockSize).coerceAtLeast(0)
+            pcm[index]?.fill(0, start)
+            if (start == 0) pcm[index] = null
+        }
+    }
+
+    // 已提交 END 后，只允许重放这句话，不能把等待服务端期间的下一句话拼上。
+    fun sealAtCursor() = synchronized(lock) {
+        if (closed) return@synchronized
+        eraseFrom(cursor)
+        end = cursor
+        sealed = true
+        lock.notifyAll()
+    }
+
+    fun endCapture() = synchronized(lock) {
+        sealed = true
+        lock.notifyAll()
+    }
+
+    fun rewind() = synchronized(lock) {
+        replayUntil = cursor
+        cursor = 0
+    }
+
     fun close() = synchronized(lock) {
         closed = true
-        pcm.fill(0, 0, end)
+        eraseFrom(0)
+        end = 0
+        cursor = 0
+        replayUntil = 0
         lock.notifyAll()
     }
 }

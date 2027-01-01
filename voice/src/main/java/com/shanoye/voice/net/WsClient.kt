@@ -39,6 +39,15 @@ class WsClient(
     private var running = false
 
     private val rnd = SecureRandom()
+    @Volatile private var aborted = false
+
+    // 取消不等写锁，也不在主线程进行网络 I/O。
+    fun abort() {
+        aborted = true
+        running = false
+        val socket = sock ?: return
+        Thread({ runCatching { socket.close() } }, "asr-disconnect").apply { isDaemon = true }.start()
+    }
 
     fun connect() {
         val u = URI(url)
@@ -47,8 +56,10 @@ class WsClient(
         val port = if (u.port > 0) u.port else 443
         val path = (u.rawPath ?: "/") + (u.rawQuery?.let { "?$it" } ?: "")
         val plain = Socket()
-        plain.connect(InetSocketAddress(host, port), 8000)
-        plain.soTimeout = 20000
+        sock = plain
+        check(!aborted) { "已取消" }
+        plain.connect(InetSocketAddress(host, port), 2500)
+        plain.soTimeout = 3000
         val conn = try {
             val ssl = socketFactory.createSocket(plain, host, port, true) as javax.net.ssl.SSLSocket
             ssl.sslParameters = ssl.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
@@ -95,6 +106,8 @@ class WsClient(
         require(headers["upgrade"].equals("websocket", true) &&
             headers["connection"]?.split(',')?.any { it.trim().equals("upgrade", true) } == true &&
             headers["sec-websocket-accept"] == expected) { "WebSocket 响应无效" }
+        check(!aborted) { "已取消" }
+        conn.soTimeout = 20000
         running = true
         onOpen()
         Thread({ readLoop(input) }, "ws-read").apply { isDaemon = true }.start()
@@ -131,6 +144,7 @@ class WsClient(
                     len = 0
                     repeat(8) { len = (len shl 8) or input.read().toLong() }
                 }
+                require(len in 0L..1_048_576L && frag.length + len <= 1_048_576L) { "语音响应过长" }
                 val mask = ByteArray(4)
                 if (masked) readFully(input, mask)
                 val payload = ByteArray(len.toInt())
@@ -184,31 +198,13 @@ class WsClient(
 
     fun sendText(text: String) = sendFrame(0x1, text.toByteArray(Charsets.UTF_8))
 
-    fun sendBinary(data: ByteArray) = sendFrame(0x2, data)
+    fun sendBinary(data: ByteArray, length: Int = data.size) = sendFrame(0x2, data, length)
 
-    private fun sendFrame(opcode: Int, payload: ByteArray) {
+    private fun sendFrame(opcode: Int, payload: ByteArray, length: Int = payload.size) {
         val o = out ?: return
         synchronized(this) {
-            val hdr = ArrayList<Byte>(payload.size + 14)
-            hdr.add((0x80 or opcode).toByte())
-            when {
-                payload.size < 126 -> hdr.add((0x80 or payload.size).toByte())
-                payload.size <= 0xFFFF -> {
-                    hdr.add((0x80 or 126).toByte())
-                    hdr.add(((payload.size shr 8) and 0xFF).toByte())
-                    hdr.add((payload.size and 0xFF).toByte())
-                }
-                else -> {
-                    hdr.add((0x80 or 127).toByte())
-                    for (i in 7 downTo 0) hdr.add(((payload.size.toLong() shr (8 * i)) and 0xFF).toByte())
-                }
-            }
             val mask = ByteArray(4).also { rnd.nextBytes(it) }
-            hdr.addAll(mask.toList())
-            val masked = ByteArray(payload.size)
-            for (i in payload.indices) masked[i] = (payload[i].toInt() xor mask[i % 4].toInt()).toByte()
-            o.write(hdr.toByteArray())
-            o.write(masked)
+            o.write(clientFrame(opcode, payload, length, mask))
             o.flush()
         }
     }
@@ -216,11 +212,29 @@ class WsClient(
     fun close(reason: String = "客户端关闭") {
         if (!running && sock == null) return
         running = false
-        runCatching { sendFrame(0x8, ByteArray(0)) }
+        if (!aborted) runCatching { sendFrame(0x8, ByteArray(0)) }
         runCatching { out?.close() }
         runCatching { sock?.close() }
         sock = null
         out = null
         onClosed(reason)
     }
+}
+
+/** 一次写入帧头和实际音频，最后一帧不能带入缓冲区上一次的尾部。 */
+internal fun clientFrame(opcode: Int, payload: ByteArray, length: Int, mask: ByteArray): ByteArray {
+    require(mask.size == 4)
+    require(length in 0..payload.size)
+    val headerSize = when { length < 126 -> 2; length <= 0xffff -> 4; else -> 10 }
+    val frame = ByteArray(headerSize + 4 + length)
+    frame[0] = (0x80 or opcode).toByte()
+    frame[1] = (0x80 or when (headerSize) { 2 -> length; 4 -> 126; else -> 127 }).toByte()
+    for (i in 2 until headerSize) {
+        frame[i] = (length.toLong() ushr ((headerSize - 1 - i) * 8)).toByte()
+    }
+    mask.copyInto(frame, headerSize)
+    for (i in 0 until length) {
+        frame[headerSize + 4 + i] = (payload[i].toInt() xor mask[i % 4].toInt()).toByte()
+    }
+    return frame
 }

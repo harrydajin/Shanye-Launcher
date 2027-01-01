@@ -87,6 +87,8 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner 
             val fullscreen: Boolean
         )
 
+        internal fun panelReady() = instance?.windowsReady() == true
+
         fun bridgeStatus(): Status {
             val running = instance != null
             val age = if (lastStateAtElapsed > 0L) {
@@ -94,7 +96,7 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner 
             } else -1L
             return Status(
                 running = running,
-                online = running && age in 0..STATE_TIMEOUT_MS,
+                online = panelReady() && age in 0..STATE_TIMEOUT_MS,
                 ageMs = age,
                 fullscreen = lastFullscreen
             )
@@ -133,18 +135,7 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner 
 
         /** 设置页修改了玻璃挡位/刷新频率后立刻通知运行中的服务 */
         fun refreshConfig(ctx: Context) {
-            val inst = instance
-            if (inst != null) {
-                HostBridge.hello(
-                    ctx,
-                    Prefs.glassFrost(ctx),
-                    inst.sessionId,
-                    Prefs.backdropRefreshMs(ctx),
-                    expanded = inst.islandExpanded
-                )
-            } else {
-                HostBridge.hello(ctx, Prefs.glassFrost(ctx), null, Prefs.backdropRefreshMs(ctx))
-            }
+            instance?.sendHello()
         }
     }
 
@@ -256,9 +247,7 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner 
         registerBridgeReceiver()
         startStateWorker()
         startBackdropDecoder()
-        show()
         BubbleSoundPlayer.preload(applicationContext)
-        startHeartbeat()
         PluginReport.push(applicationContext)
     }
 
@@ -272,18 +261,11 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner 
             stopSelf()
             return START_NOT_STICKY
         }
-        if (root == null) {
-            show()
-        } else {
-            // 桌面重复拉起已在运行的服务时立刻答一次心跳，宿主据此确认无需再走 root 兜底
-            HostBridge.hello(
-                applicationContext,
-                Prefs.glassFrost(this),
-                sessionId,
-                Prefs.backdropRefreshMs(this),
-                expanded = islandExpanded
-            )
-        }
+        if (!heartbeatStarted) {
+            heartbeatStarted = true
+            attachPanel()
+            startHeartbeat()
+        } else if (windowsReady()) sendHello() else repairPanel()
         return START_STICKY
     }
 
@@ -304,6 +286,9 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner 
 
     override fun onDestroy() {
         destroyed = true
+        mainHandler.removeCallbacks(checkPanel)
+        mainHandler.removeCallbacks(retryPanel)
+        reportDown()
         if (instance === this) {
             instance = null
             lastStateAtElapsed = 0L
@@ -320,12 +305,7 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner 
         backdropState.value = null
         proxyPressed.value = false
         scope.cancel()
-        touchProxy?.let { runCatching { wm.removeView(it) } }
-        touchProxy = null
-        proxyParams = null
-        root?.let { runCatching { wm.removeView(it) } }
-        root = null
-        layoutParams = null
+        removePanel()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         runCatching { stopForeground(true) }
         PluginReport.push(applicationContext)
@@ -420,6 +400,9 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner 
                             Log.i(TAG, "宿主实例握手完成 hostId=${hostId.orEmpty().take(8)}")
                         }
                     }
+                    IslandWireProtocol.ACTION_PANEL_PROBE -> {
+                        if (windowsReady()) sendHello() else repairPanel()
+                    }
                     HostBridge.ACTION_STATE -> handleState(i)
                     HostBridge.ACTION_EVENT -> {
                         if (!gate(IslandMessageKind.EVENT, i)) return
@@ -484,13 +467,7 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner 
                     Intent.ACTION_SCREEN_ON -> {
                         screenOn.value = true
                         applyRootVisibility()
-                        HostBridge.hello(
-                            this@DynamicIslandService,
-                            Prefs.glassFrost(this@DynamicIslandService),
-                            sessionId,
-                            Prefs.backdropRefreshMs(this@DynamicIslandService),
-                            expanded = islandExpanded
-                        )
+                        if (windowsReady()) sendHello() else repairPanel()
                     }
                 }
             }
@@ -498,6 +475,7 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner 
         // 桌面状态/事件只接受同签名生态应用（桌面）发来的广播，避免第三方伪造状态/命令。
         // 系统亮灭屏属于系统保护广播，单独用无权限 filter 注册，避免被签名权限挡住。
         val hostFilter = IntentFilter().apply {
+            addAction(IslandWireProtocol.ACTION_PANEL_PROBE)
             addAction(HostBridge.ACTION_STATE)
             addAction(HostBridge.ACTION_EVENT)
             addAction(HostBridge.ACTION_VOICE)
@@ -801,13 +779,7 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner 
             while (isActive) {
                 val app = applicationContext
                 if (screenOn.value) {
-                    HostBridge.hello(
-                        app,
-                        Prefs.glassFrost(app),
-                        sessionId,
-                        Prefs.backdropRefreshMs(app),
-                        expanded = islandExpanded
-                    )
+                    if (windowsReady()) sendHello() else repairPanel()
                     // 状态卡 TTL 是 2 分钟，顺便定期续期，避免桌面组件页显示成“等待插件数据”
                     if (tick % 6 == 0) PluginReport.push(app)
                 }
@@ -834,6 +806,80 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner 
                 if (pendingState == null) pendingClear = true
             }
             stateWake.trySend(Unit)
+        }
+    }
+
+    private var heartbeatStarted = false
+    private var attempts = 0
+    private var checkingWindow = false
+    private var reportedReady = false
+    private val retryPanel = Runnable { attachPanel() }
+    private val checkPanel = Runnable {
+        if (destroyed) return@Runnable
+        if (windowsReady()) {
+            attempts = 0
+            checkingWindow = false
+            sendHello()
+        } else {
+            reportDown()
+            removePanel()
+            val wait = PanelPolicy.retryMs(attempts++)
+            if (wait == null || !screenOn.value || !canDraw(this)) {
+                checkingWindow = false
+                if (screenOn.value) stopSelf()
+            } else mainHandler.postDelayed(retryPanel, wait)
+        }
+    }
+
+    private fun windowsReady() = !destroyed &&
+        PanelPolicy.ready(root?.isAttachedToWindow == true, touchProxy?.isAttachedToWindow == true)
+
+    private fun sendHello() {
+        if (!windowsReady() || !screenOn.value) return
+        reportedReady = true
+        HostBridge.hello(applicationContext, Prefs.glassFrost(this), sessionId,
+            Prefs.backdropRefreshMs(this), expanded = islandExpanded)
+    }
+
+    private fun reportDown() {
+        if (reportedReady) HostBridge.panelDown(applicationContext, sessionId)
+        reportedReady = false
+    }
+
+    private fun removePanel() {
+        touchProxy?.let { runCatching { wm.removeViewImmediate(it) } }
+        touchProxy = null
+        proxyParams = null
+        root?.let { runCatching { wm.removeViewImmediate(it) } }
+        root = null
+        layoutParams = null
+        HostBridge.panelBounds = null
+        proxyPressed.value = false
+    }
+
+    private fun repairPanel() {
+        if (!heartbeatStarted || checkingWindow || destroyed || !screenOn.value) return
+        reportDown()
+        attachPanel()
+    }
+
+    private fun attachPanel() {
+        if (destroyed) return
+        if (!Prefs.enabled(this) || !canDraw(this)) {
+            checkingWindow = false
+            stopSelf()
+            return
+        }
+        checkingWindow = true
+        removePanel()
+        show()
+        // addView 返回时可能尚未完成挂载，等两个窗口均就绪再上报。
+        mainHandler.postDelayed(checkPanel, 350L)
+        root?.post {
+            if (checkingWindow && windowsReady()) {
+                mainHandler.removeCallbacks(checkPanel)
+                checkPanel.run()
+            }
         }
     }
 
@@ -1071,13 +1117,7 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner 
         applyProxyLayout()
         // 展开/收起影响底图刷新频率：立刻把 expanded 告知桌面，收起态自动降频
         if (changed && screenOn.value) {
-            HostBridge.hello(
-                applicationContext,
-                Prefs.glassFrost(this),
-                sessionId,
-                Prefs.backdropRefreshMs(this),
-                expanded = expanded
-            )
+            sendHello()
         }
     }
 
@@ -1127,7 +1167,7 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner 
         HostBridge.panelBounds = bounds
         applyProxyLayout()
         if (changed && islandExpanded && screenOn.value) {
-            HostBridge.hello(applicationContext, session = sessionId, expanded = true)
+            sendHello()
         }
     }
 

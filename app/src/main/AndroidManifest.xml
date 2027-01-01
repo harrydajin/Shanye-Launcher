@@ -186,6 +186,7 @@
             android:permission="com.example.carlauncher.permission.LIVE_WALLPAPER">
             <intent-filter>
                 <action android:name="com.example.carlauncher.action.ENABLE_SYSTEM_LIVE" />
+                <action android:name="com.example.carlauncher.action.LAKE_BACKGROUND" />
                 <action android:name="com.example.carlauncher.action.DISABLE_SYSTEM_LIVE" />
             </intent-filter>
         </receiver>
@@ -278,6 +279,7 @@
             android:permission="com.example.carlauncher.permission.ECOSYSTEM_IPC">
             <intent-filter>
                 <action android:name="com.example.carlauncher.ISLAND_HELLO" />
+                <action android:name="com.example.carlauncher.ISLAND_PANEL_DOWN" />
                 <action android:name="com.example.carlauncher.ISLAND_ACTION" />
             </intent-filter>
         </receiver>

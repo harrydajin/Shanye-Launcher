@@ -17,6 +17,10 @@
         android:required="false" />
 
     <queries>
+        <intent>
+            <action android:name="android.service.wallpaper.CHANGE_LIVE_WALLPAPER" />
+        </intent>
+        <package android:name="com.example.carlauncher" />
         <package android:name="com.shanoye.extension.scene" />
         <package android:name="com.shanoye.extension.cloud" />
         <!-- 读取山野桌面共享的服务端配置；桌面未安装时回退构建默认地址 -->
@@ -46,6 +50,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".LakeCompatibilityActivity"
+            android:exported="false"
+            android:screenOrientation="landscape" />
 
         <activity
             android:name=".WallpaperDetailActivity"

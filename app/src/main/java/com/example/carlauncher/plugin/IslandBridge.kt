@@ -51,6 +51,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -74,6 +76,7 @@ object IslandBridge {
     private const val TAG = "IslandBridge"
     private const val PLUGIN_PKG = "com.shanoye.island"
 
+    const val ACTION_PANEL_DOWN = "com.example.carlauncher.ISLAND_PANEL_DOWN"
     const val ACTION_HELLO = "com.example.carlauncher.ISLAND_HELLO"
     const val ACTION_CMD = "com.example.carlauncher.ISLAND_ACTION"
     const val ACTION_STATE = "com.example.carlauncher.ISLAND_STATE"
@@ -266,8 +269,15 @@ object IslandBridge {
         IslandVoiceBridge.replayIfActive(app)
     }
 
+    internal fun panelDown(app: Context, session: String?) {
+        if (session.isNullOrBlank() || session != dispatch.session || !active) return
+        lastHelloAt = 0L
+        stop(app)
+        IslandVoiceBridge.panelLost(app)
+    }
+
     /** 灵动岛是否在线；在线时语音/导航相关浮层统一收进灵动岛 */
-    fun isIslandOnline(): Boolean = active && _pluginActive.value
+    fun isIslandOnline(): Boolean = active && _pluginActive.value && dispatch.peerCompatible
     internal fun supportsTripLyrics() = isIslandOnline() && canSendToPeer() &&
         dispatch.supports(IslandWireProtocol.CAP_TRIP_LYRICS)
 
@@ -309,6 +319,23 @@ object IslandBridge {
             Log.w(TAG, "语音需要灵动岛面板，但未安装 $PLUGIN_PKG")
             return 0L
         }
+        // 新版向已挂窗的进程请求即时心跳，避免每次语音阶段切换都启动前台服务。
+        if (isIslandOnline() && dispatch.supports(IslandWireProtocol.CAP_PANEL_PROBE)) {
+            val sent = runCatching {
+                app.sendBroadcast(Intent(IslandWireProtocol.ACTION_PANEL_PROBE).setPackage(PLUGIN_PKG))
+            }.isSuccess
+            if (sent) {
+                handler.postDelayed({
+                    if (lastEnsureStartAt == now && !hasHeartbeatSince(now)) startServiceForPanel(app, reason, now)
+                }, 300L)
+                return now
+            }
+        }
+        startServiceForPanel(app, reason, now)
+        return now
+    }
+
+    private fun startServiceForPanel(app: Context, reason: String, now: Long) {
         val i = Intent().setClassName(PLUGIN_PKG, "com.shanoye.island.DynamicIslandService")
         val started = runCatching {
             ContextCompat.startForegroundService(app, i)
@@ -324,7 +351,6 @@ object IslandBridge {
                 Log.i(TAG, "root 兜底拉起灵动岛服务 ok=$ok")
             }
         }, 650L)
-        return now
     }
 
     /** 宿主 → 灵动岛的界面控制指令（语音收起/展开/保持展开/歌词开关）；旧版灵动岛不支持时静默忽略 */
@@ -512,17 +538,20 @@ object IslandBridge {
         }
         sourcesJob?.cancel()
         sourcesJob = scope.launch {
-            while (isActive) {
-                val apps = withContext(Dispatchers.IO) {
-                    // 每次刷新都打掉 30 秒缓存，新装的音源至多十几秒就能出现在列表里
-                    MusicEngine.invalidate()
-                    runCatching { MusicEngine.installed(app) }.getOrDefault(emptyList())
+            // 一次安装会连发多个广播。合并变化，漏掉包广播时五分钟补查一次。
+            snapshotFlow { AppRepository.version.intValue }.collectLatest {
+                delay(250L)
+                while (isActive) {
+                    val apps = withContext(Dispatchers.IO) {
+                        MusicEngine.invalidate()
+                        runCatching { MusicEngine.installed(app) }.getOrDefault(emptyList())
+                    }
+                    if (apps != cachedMusicSources) {
+                        cachedMusicSources = apps
+                        if (active) runCatching { pushState(app) }
+                    }
+                    delay(300_000L)
                 }
-                if (apps != cachedMusicSources) {
-                    cachedMusicSources = apps
-                    handler.post { if (active) runCatching { pushState(app) } }
-                }
-                delay(15_000L)
             }
         }
         handler.removeCallbacks(tick)
@@ -1308,6 +1337,7 @@ object IslandBridge {
                 if (f < 0f) return
                 // 车机实际音量由 com.syu.ms 的功放主音量控制（0..36），Android 媒体流被锁在最大档
                 val syuOk = runCatching { SyuAudio.setFraction(app, f) }.getOrDefault(false)
+                if (syuOk) com.example.carlauncher.scene.ManualHabits.volume(true)
                 Log.i(TAG, "system volume f=$f -> syu=$syuOk")
                 if (!syuOk) {
                     val result = runCatching {
@@ -1316,6 +1346,7 @@ object IslandBridge {
                         val target = (f.coerceIn(0f, 1f) * max).roundToInt().coerceIn(0, max)
                         am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
                         val after = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+                        if (after == target) com.example.carlauncher.scene.ManualHabits.volume(false)
                         "target=$target after=$after"
                     }
                     Log.i(TAG, "system volume fallback -> ${result.getOrNull() ?: result.exceptionOrNull()}")
@@ -1524,6 +1555,8 @@ class IslandHostReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context?, intent: Intent?) {
         val app = context?.applicationContext ?: return
         when (intent?.action) {
+            IslandBridge.ACTION_PANEL_DOWN ->
+                IslandBridge.panelDown(app, intent.getStringExtra(IslandWireProtocol.EXTRA_SESSION))
             IslandBridge.ACTION_HELLO -> {
                 val i = intent
                 val caps = i.getStringArrayListExtra(IslandWireProtocol.EXTRA_CAPS)

@@ -106,8 +106,8 @@ android {
         buildConfigField("int", "MISANS_FONT", if (hasMiSans) "R.font.misans_vf" else "0")
         minSdk = 26          // Android 8.0
         targetSdk = 34
-        versionCode = 513
-        versionName = "0.7.57"
+        versionCode = 517
+        versionName = "0.7.58"
     }
 
     signingConfigs {

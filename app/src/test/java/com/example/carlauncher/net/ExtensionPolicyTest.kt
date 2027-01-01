@@ -24,7 +24,7 @@ class ExtensionPolicyTest {
         assertEquals("https://example.org:8443", LocalExtensions.endpoint(" https://example.org:8443/ "))
     }
 
-    @Test fun profileDoesNotChangeUpdateSource() {
+    @Test fun profileUsesCloudForUpdatesWithoutWritingAnOverride() {
         val url = "https://example.org"
         val services = ServiceConfigRules.resolve(ServiceSettings(mode = ServiceMode.CUSTOM,
             customVoiceBase = url, customContentBase = url, customGeoBase = url, customReleaseBase = ""))
@@ -32,6 +32,8 @@ class ExtensionPolicyTest {
         assertEquals(url, services.contentBase)
         assertEquals(url, services.geoBase)
         assertEquals("", services.releaseBase)
+        assertEquals(url, ServiceConfigRules.releaseRoot(services))
+        assertEquals("$url/car/tools", ServiceConfigRules.toolsBase(services))
     }
 
     @Test fun translatedArmDoesNotOverrideNativeIntelUpdatesOrLoadArmCode() {

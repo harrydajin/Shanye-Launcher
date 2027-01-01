@@ -285,6 +285,12 @@ object IslandVoiceBridge {
      * 3.5 秒心跳，也说明备用面板不该继续显示。
      */
     @Synchronized
+    internal fun panelLost(ctx: Context) {
+        if (phase == "idle" || phase == "done" || fallbackActive) return
+        main.removeCallbacks(fallbackCheck)
+        activateFallback(ctx, "灵动岛窗口已断开")
+    }
+
     fun replayIfActive(ctx: Context) {
         if (phase == "idle") return
         // 备用面板的 done 已经自行收起（停留到期或用户点空白关闭），桥还停在 done：

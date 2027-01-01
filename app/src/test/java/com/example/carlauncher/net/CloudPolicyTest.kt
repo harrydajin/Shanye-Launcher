@@ -35,13 +35,27 @@ class CloudPolicyTest {
         for ((code, body, result) in responses) assertEquals(result, ServiceProbe.classify(code, body))
     }
 
-    @Test fun customToolsDoNotChangeTheDesktopChannel() {
-        assertEquals(base, ServiceConfigRules.toolsBase(services))
-        assertTrue(services.releaseBase.isEmpty())
-        assertEquals("$root/speech/car/tools", ServiceConfigRules.toolsBase(services.copy(contentBase = "")))
-        assertEquals("$root/releases/car/tools", ServiceConfigRules.toolsBase(services.copy(releaseBase = "$root/releases")))
-        assertEquals("", ServiceConfigRules.toolsBase(services.copy(mode = ServiceMode.OFFLINE)))
-        assertEquals("", ServiceConfigRules.toolsBase(ResolvedServices(ServiceMode.CUSTOM, geoBase = root)))
+    @Test fun desktopAndToolsPreferTheSameReleaseRootWithoutChangingStoredCredentials() {
+        val cfg = ServiceSettings(ServiceMode.CUSTOM, "$root/speech", root, "$root/geo")
+        val implicit = ServiceConfigRules.resolve(cfg)
+        assertEquals("", implicit.releaseBase)
+        assertEquals(root, ServiceConfigRules.releaseRoot(implicit))
+        assertEquals(base, ServiceConfigRules.toolsBase(implicit))
+        val voiceOnly = ServiceConfigRules.resolve(cfg.copy(customContentBase = ""))
+        assertEquals("$root/speech", ServiceConfigRules.releaseRoot(voiceOnly))
+        assertEquals("$root/speech/car/tools", ServiceConfigRules.toolsBase(voiceOnly))
+        val separate = ServiceConfigRules.resolve(cfg.copy(customReleaseBase = "$root/releases/"))
+        assertEquals("$root/releases", ServiceConfigRules.releaseRoot(separate))
+        assertEquals("$root/releases/car/tools", ServiceConfigRules.toolsBase(separate))
+    }
+
+    @Test fun offlineGeoOnlyAndInvalidConfigsNeverSelectACloudUpdateSource() {
+        for (cfg in listOf(services.copy(mode = ServiceMode.OFFLINE, releaseBase = root),
+            services.copy(mode = ServiceMode.OFFICIAL), ResolvedServices(ServiceMode.CUSTOM, geoBase = root),
+            ServiceConfigRules.resolve(ServiceSettings(ServiceMode.CUSTOM, root, "https://other.example")))) {
+            assertEquals("", ServiceConfigRules.releaseRoot(cfg))
+            assertEquals("", ServiceConfigRules.toolsBase(cfg))
+        }
     }
 
     @Test fun toolTokensNeverGoToGitHubOrUnrelatedPaths() {

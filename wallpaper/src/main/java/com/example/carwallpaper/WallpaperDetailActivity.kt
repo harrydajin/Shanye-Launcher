@@ -252,6 +252,8 @@ class WallpaperDetailActivity : Activity() {
                 )
                 return
             } catch (_: Throwable) {
+                pendingLiveConfirm = false
+                LakeCompatibilityActivity.open(this, still = true)
             }
         }
         finish()

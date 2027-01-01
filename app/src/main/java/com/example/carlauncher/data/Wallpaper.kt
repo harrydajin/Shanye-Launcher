@@ -36,6 +36,48 @@ object Wallpaper {
     private const val KEY_NIGHT_DYNAMIC_COVER = "wallpaper_dynamic_cover_night"
     /** true = 桌面透出系统的动态壁纸（例如 Wallpaper Engine），不再画自己的静态图 */
     private const val KEY_SYSTEM_LIVE = "wallpaper_system_live"
+    private const val KEY_LAKE = "wallpaper_lake_static"
+
+    // 只读取同签名壁纸 APK 的固定资源，不加载其代码，不替换用户保存的日夜槽位。
+    private fun lakeAssets(ctx: Context): android.content.res.AssetManager? = runCatching {
+        val pm = ctx.packageManager
+        val pkg = SystemLiveWallpaper.OWN_PKG
+        check(pm.checkSignatures(ctx.packageName, pkg) == android.content.pm.PackageManager.SIGNATURE_MATCH)
+        pm.getResourcesForApplication(pkg).assets
+    }.getOrNull()
+
+    fun lakeStill(ctx: Context) = sp(ctx).getBoolean(KEY_LAKE, false) && lakeAssets(ctx) != null
+
+    private fun lakePath(night: Boolean) = if (night) "wallpapers/lake/night.webp" else "wallpapers/lake/day.webp"
+
+    fun setLakeStill(ctx: Context, on: Boolean): Boolean {
+        if (on) {
+            val assets = lakeAssets(ctx) ?: return false
+            if (runCatching {
+                    for (night in listOf(false, true)) assets.open(lakePath(night)).use { check(it.read() >= 0) }
+                }.isFailure) return false
+        } else if (!sp(ctx).getBoolean(KEY_LAKE, false)) return true
+        if (!sp(ctx).edit().putBoolean(KEY_LAKE, on).putBoolean(KEY_SYSTEM_LIVE, false).commit()) return false
+        if (on) notifyWallpaperEnabled(ctx, false)
+        version.value++
+        return true
+    }
+
+    private fun loadLake(ctx: Context, night: Boolean, w: Int, h: Int): Bitmap? {
+        if (!sp(ctx).getBoolean(KEY_LAKE, false)) return null
+        val assets = lakeAssets(ctx) ?: return null
+        return runCatching {
+            assets.open(lakePath(night)).use { input ->
+                BitmapFactory.decodeStream(input, null, BitmapFactory.Options().apply {
+                    inSampleSize = when {
+                        w <= 418 && h <= 235 -> 4
+                        w <= 836 && h <= 470 -> 2
+                        else -> 1
+                    }
+                })
+            }
+        }.getOrNull()
+    }
 
     /** 换图 / 清除后自增，Compose 靠它重新读一次位图 */
     val version = mutableStateOf(0)
@@ -98,6 +140,7 @@ object Wallpaper {
                 coverPath.orEmpty()
             )
             .putBoolean(KEY_SYSTEM_LIVE, false)
+            .remove(KEY_LAKE)
             .commit()
         notifyWallpaperEnabled(ctx, false)
         invalidate()
@@ -130,7 +173,7 @@ object Wallpaper {
 
     /** 切到系统动态壁纸：保留已选的静态图 URI，方便随时切回；但桌面只认动态壁纸 */
     fun setSystemLive(ctx: Context) {
-        sp(ctx).edit().putBoolean(KEY_SYSTEM_LIVE, true).commit()
+        sp(ctx).edit().putBoolean(KEY_SYSTEM_LIVE, true).remove(KEY_LAKE).commit()
         notifyWallpaperEnabled(ctx, true)
         invalidate()
     }
@@ -158,6 +201,7 @@ object Wallpaper {
             .putString(if (night) KEY_NIGHT else KEY_DAY, uri.toString())
             // 选了静态图就退出动态壁纸模式，并清掉该时段的本地动态视频
             .putBoolean(KEY_SYSTEM_LIVE, false)
+            .remove(KEY_LAKE)
             .remove(if (night) KEY_NIGHT_DYNAMIC else KEY_DAY_DYNAMIC)
             .remove(if (night) KEY_NIGHT_DYNAMIC_COVER else KEY_DAY_DYNAMIC_COVER)
             // 换主题可能随即重启桌面进程，壁纸 URI 必须在重启前落盘。
@@ -176,6 +220,7 @@ object Wallpaper {
 
     fun clear(ctx: Context, night: Boolean) {
         sp(ctx).edit()
+            .remove(KEY_LAKE)
             .remove(if (night) KEY_NIGHT else KEY_DAY)
             .remove(if (night) KEY_NIGHT_DYNAMIC else KEY_DAY_DYNAMIC)
             .remove(if (night) KEY_NIGHT_DYNAMIC_COVER else KEY_DAY_DYNAMIC_COVER)
@@ -188,6 +233,7 @@ object Wallpaper {
             .remove(KEY_DAY).remove(KEY_NIGHT).remove(KEY_OLD)
             .remove(KEY_DAY_DYNAMIC).remove(KEY_NIGHT_DYNAMIC)
             .remove(KEY_DAY_DYNAMIC_COVER).remove(KEY_NIGHT_DYNAMIC_COVER)
+            .remove(KEY_LAKE)
             .putBoolean(KEY_SYSTEM_LIVE, false)
             .commit()
         notifyWallpaperEnabled(ctx, false)
@@ -217,7 +263,7 @@ object Wallpaper {
 
     /** 只关动态壁纸，退回已保存的静态图或主题自带壁纸 */
     fun clearSystemLive(ctx: Context) {
-        sp(ctx).edit().putBoolean(KEY_SYSTEM_LIVE, false).commit()
+        sp(ctx).edit().putBoolean(KEY_SYSTEM_LIVE, false).remove(KEY_LAKE).commit()
         notifyWallpaperEnabled(ctx, false)
         invalidate()
     }
@@ -242,6 +288,7 @@ object Wallpaper {
         val dm = ctx.resources.displayMetrics
         val wantW = if (maxW > 0) maxW else dm.widthPixels
         val wantH = if (maxH > 0) maxH else dm.heightPixels
+        loadLake(ctx, night, wantW, wantH)?.let { return it }
         val s = uriString(ctx, night) ?: return null
         val key = "$s|$wantW|$wantH"
         cache[key]?.let { if (!it.isRecycled) return it }
@@ -258,6 +305,7 @@ object Wallpaper {
      * 桌面每次回前台都要重新解一遍 3.7MB 的大图。缩略图 240×135 只有 130KB 左右。
      */
     fun thumb(ctx: Context, night: Boolean, maxW: Int = 240, maxH: Int = 135): Bitmap? {
+        loadLake(ctx, night, maxW, maxH)?.let { return it }
         val s = if (dynamicPath(ctx, night) != null) {
             dynamicCoverPath(ctx, night)?.let { Uri.fromFile(File(it)).toString() }
         } else {

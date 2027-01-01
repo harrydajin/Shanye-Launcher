@@ -382,7 +382,7 @@ internal object SceneAssistant {
                 recall.forget(SceneEvent.CONNECT)
                 observePlayback()
             }
-            if (event == SceneEvent.NAV_START && blockedPlayback() == null) ManualHabits.navigate()
+            if (event == SceneEvent.NAV_START) ManualHabits.navigate()
             if (event == SceneEvent.NAV_END) ManualHabits.endTrip()
             val previous = if (event == SceneEvent.NAV_END) finishTrip(selected(event)) else null
             val initial = trigger.rule

@@ -39,8 +39,8 @@ android {
         applicationId = "com.example.carwallpaper"
         minSdk = 26
         targetSdk = 34
-        versionCode = 91
-        versionName = "0.2.91"
+        versionCode = 93
+        versionName = "0.2.93"
     }
 
     signingConfigs {

@@ -95,6 +95,13 @@ object HostBridge {
     // 展开内容的实际屏幕坐标，不包含外部点击代理区。
     var panelBounds: IntArray? = null
 
+    fun panelDown(ctx: Context, session: String) {
+        runCatching {
+            ctx.sendBroadcast(Intent("com.example.carlauncher.ISLAND_PANEL_DOWN")
+                .setPackage(LAUNCHER_PKG).putExtra(IslandWireProtocol.EXTRA_SESSION, session))
+        }
+    }
+
     fun hello(
         ctx: Context,
         needBackdrop: Boolean = Prefs.glassFrost(ctx),
@@ -102,6 +109,7 @@ object HostBridge {
         refreshMs: Int = Prefs.backdropRefreshMs(ctx),
         expanded: Boolean = true
     ) {
+        if (!DynamicIslandService.panelReady()) return
         bindSession(session)
         runCatching {
             val effectiveSession = session?.takeIf { it.isNotBlank() } ?: activeSession

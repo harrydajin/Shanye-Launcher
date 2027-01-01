@@ -90,6 +90,13 @@ object AppRepository {
             watcherStarted = true
             val rx = object : BroadcastReceiver() {
                 override fun onReceive(c: Context?, i: Intent?) {
+                    if (i?.data?.schemeSpecificPart == SystemLiveWallpaper.OWN_PKG) {
+                        if (i.action == Intent.ACTION_PACKAGE_REMOVED && !i.getBooleanExtra(Intent.EXTRA_REPLACING, false)) {
+                            Wallpaper.setLakeStill(app, false)
+                        } else if (i.action == Intent.ACTION_PACKAGE_REPLACED && Wallpaper.lakeStill(app)) {
+                            Wallpaper.onSystemWallpaperChanged()
+                        }
+                    }
                     invalidate()
                 }
             }

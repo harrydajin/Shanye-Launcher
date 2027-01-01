@@ -171,11 +171,21 @@ object WallpaperPerfMonitor {
     }
 
     /** 每渲染一帧调用一次（渲染线程）。 */
-    fun onFrame(engineName: String, w: Int, h: Int) {
+    fun onFrame(engineName: String, w: Int, h: Int): Float? {
         val now = System.nanoTime()
+        var completed: Float? = null
         var toastMsg: String? = null
         synchronized(lock) {
             if (engine != engineName || !active) {
+                if (engine != engineName) {
+                    fps = 0f
+                    avgFrameMs = 0f
+                    maxFrameMs = 0L
+                    jankRatio = 0f
+                    updatedAt = 0L
+                    overLimit = false
+                    reason = ""
+                }
                 engine = engineName
                 active = true
                 width = w
@@ -185,22 +195,22 @@ object WallpaperPerfMonitor {
                 resetWindowLocked()
                 totalFrames = 0L
                 pendingOverLimitSignal = false
-                return
+                return null
             }
             width = w
             height = h
             val prev = lastFrameNs
             lastFrameNs = now
-            if (prev == 0L) return
+            if (prev == 0L) return null
             val delta = now - prev
             if (delta <= 0L || delta > MAX_INTERVAL_NS) {
                 // 暂停/切后台/断帧跳过，不误判
                 resetWindowLocked()
-                return
+                return null
             }
             if (now < warmupUntilNs) {
                 resetWindowLocked()
-                return
+                return null
             }
             totalFrames++
             windowFrames++
@@ -224,6 +234,7 @@ object WallpaperPerfMonitor {
                     else -> ""
                 }
                 fps = newFps
+                completed = newFps
                 avgFrameMs = avgMs.toFloat()
                 maxFrameMs = maxMs
                 jankRatio = newJank
@@ -249,7 +260,7 @@ object WallpaperPerfMonitor {
                             newFps, avgMs, maxMs, newJank * 100f
                         )
                     )
-                    if (now - lastWarnNs >= WARN_COOLDOWN_NS) {
+                    if (engineName != "lake_compat" && now - lastWarnNs >= WARN_COOLDOWN_NS) {
                         lastWarnNs = now
                         toastMsg = "当前壁纸渲染偏慢（约 ${newFps.roundToInt()} FPS），已临时降低磨砂特效"
                     }
@@ -273,6 +284,7 @@ object WallpaperPerfMonitor {
                 }
             }
         }
+        return completed
     }
 
     fun snapshot(): Snapshot = synchronized(lock) {

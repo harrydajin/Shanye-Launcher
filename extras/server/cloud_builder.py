@@ -23,7 +23,7 @@ import urllib.parse
 import urllib.request
 import zipfile
 
-VERSION = "1.6"
+VERSION = "1.7"
 AI_URL = "https://api.deepseek.com/chat/completions"
 AI_MODEL = "deepseek-flash"
 VOICE_MODEL = "qwen-audio-3.1-tts-flash"

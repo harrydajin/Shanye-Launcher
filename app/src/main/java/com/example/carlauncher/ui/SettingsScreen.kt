@@ -19,6 +19,7 @@ import com.example.carlauncher.net.PackageTransfer
 import com.example.carlauncher.net.ServiceMode
 import com.example.carlauncher.net.ToolInstaller
 import com.example.carlauncher.net.Updater
+import com.example.carlauncher.net.UpdateCheck
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -1049,6 +1050,7 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                         Wallpaper.hasWallpaper(ctx, true) || !Wallpaper.dynamicPath(ctx, true).isNullOrBlank()
                     }
                     val liveWall = remember(wallVer) { Wallpaper.isSystemLive(ctx) }
+                    val lakeStill = remember(wallVer) { Wallpaper.lakeStill(ctx) }
                     // 日、夜两张分开管；点任意一张都进入壁纸管理，可导入静态/动态壁纸与实况 JPG。
                     Row(
                         Modifier.fillMaxWidth(),
@@ -1082,7 +1084,15 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                     ) {
                         wallManagerOpen = true
                     }
-                    if (hasDayWall || hasNightWall || liveWall) {
+                    if (lakeStill) {
+                        Spacer(Modifier.height(10.dp))
+                        SettingRow(
+                            title = "山野 · 栖湖",
+                            desc = "静态背景随桌面切换日夜，关闭后恢复之前的壁纸",
+                            state = "关闭",
+                            ok = true
+                        ) { Wallpaper.setLakeStill(ctx, false) }
+                    } else if (hasDayWall || hasNightWall || liveWall) {
                         Spacer(Modifier.height(10.dp))
                         SettingRow(
                             title = "恢复默认背景",
@@ -1885,13 +1895,20 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                         }
                         Spacer(Modifier.height(12.dp))
                     }
+                    val checkedTools = ToolInstaller.state.values.any { it.checked }
+                    val toolsStamp = remember(busy, github, checkedTools, revision) { UpdateCheck.stamp(ctx, tools = true) }
                     SettingRow(
                         title = "检查工具更新",
-                        desc = if (github) "CNB 国内优先，GitHub 备用。点击检查或安装时联网，无需登录"
-                            else "优先从云端检查各工具。缺少安装包或无法访问时，先查 CNB，再查 GitHub。",
+                        desc = listOf(if (github) "优先 CNB，GitHub 备用，无需登录"
+                            else "优先云端，缺包或不可用时再查 CNB 和 GitHub", toolsStamp).filter { it.isNotBlank() }.joinToString(" · "),
                         state = if (busy) "进行中" else "检查", ok = !busy
                     ) {
                         if (!busy) scope.launch { ToolInstaller.checkAll(ctx) }
+                    }
+                    if (!github && checkedTools && !busy && ToolInstaller.state.values.any { !it.remote?.source.isNullOrBlank() }) {
+                        SettingRow("核对公开版本", "仅本次比较工具版本，同版本保留云端包。已暂停的下载不受影响。", "核对", true) {
+                            scope.launch { ToolInstaller.checkAll(ctx, githubOnly = true) }
+                        }
                     }
                     SettingRow("更新全部工具", ToolInstaller.batch.ifBlank { "仅更新已安装且兼容的工具，按顺序确认安装。" },
                         if (ToolInstaller.batching) "停止" else "全部更新", !busy || ToolInstaller.batching) {
@@ -2285,7 +2302,7 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                     if (!github) SettingRow(
                         title = "更新通道",
                         desc = if (updateChannel == AppEndpoints.CHANNEL_STABLE)
-                            "稳定版：跟随 /car/version.json"
+                            "优先从云端检查更新，缺包时再查 CNB / GitHub"
                         else "测试版：读取 /car/channels/$updateChannel/version.json，服务端需提供对应清单",
                         state = if (updateChannel == AppEndpoints.CHANNEL_STABLE) "稳定版" else "测试版",
                         ok = true
@@ -2303,9 +2320,11 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                             text = "更新通道已切换，点一下重新检查"
                         )
                     }
+                    val lastCheck = remember(up, github, updateChannel) { UpdateCheck.stamp(ctx) }
                     if (transfer == null) SettingRow(
                         title = "检查更新",
-                        desc = if (github && !up.checked && !up.busy) "从 CNB 检查稳定版，GitHub 备用，无需登录" else up.text,
+                        desc = listOf(if (github && !up.checked && !up.busy) "从 CNB 检查稳定版，GitHub 备用，无需登录" else up.text,
+                            if (up.busy) "" else lastCheck).filter { it.isNotBlank() }.joinToString(" · "),
                         state = when {
                             up.busy && up.progress >= 0 -> "${up.progress}%"
                             up.busy -> "进行中"
@@ -2318,6 +2337,12 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                         scope.launch {
                             if (Updater.state.value.hasUpdate) Updater.downloadAndInstall(ctx)
                             else Updater.check(ctx)
+                        }
+                    }
+                    if (transfer == null && !up.busy && !up.pendingInstall && !github &&
+                        updateChannel == AppEndpoints.CHANNEL_STABLE && !up.remote?.source.isNullOrBlank()) {
+                        SettingRow("核对公开版本", "仅本次比较 CNB 或 GitHub 的稳定版，保留云端优先设置。", "核对", true) {
+                            scope.launch { Updater.check(ctx, comparePublic = true) }
                         }
                     }
                     if (transfer != null) TransferPanel("app", transfer, up.busy,

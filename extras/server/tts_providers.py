@@ -474,12 +474,35 @@ def _bailian_post_json(url: str, payload: dict, api_key: str, timeout: float) ->
     return raw
 
 
+# 百炼部分模型返回 HTTP 格式的 OSS 临时签名地址。只升级标准 OSS 域名，
+# 保留原始路径和签名查询串，首次请求即使用 HTTPS，失败时不降级。
+_BAILIAN_OSS_HOST = re.compile(
+    r"[a-z0-9][a-z0-9-]{1,61}[a-z0-9]\.oss-[a-z0-9]+(?:-[a-z0-9]+)*\.aliyuncs\.com",
+    re.ASCII | re.IGNORECASE,
+)
+
+
+def _bailian_audio_url(url: str) -> str:
+    invalid = TtsProviderError("invalid_response", "百炼音频地址格式无效")
+    if len(url) > 4096 or re.search(r"[\x00-\x20\x7f\\#]", url):
+        raise invalid
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        raise invalid from None
+    if not parts.hostname or parts.username is not None or parts.password is not None:
+        raise invalid
+    if parts.scheme == "https" and port != 0:
+        return url
+    if (parts.scheme == "http" and _BAILIAN_OSS_HOST.fullmatch(parts.netloc)
+            and len(url) < 4096):
+        return "https" + url[4:]
+    raise invalid
+
+
 def _http_get_audio(url: str, timeout: float, max_bytes: int) -> bytes:
-    parts = urlsplit(url)
-    if parts.scheme != "https" or not parts.netloc:
-        raise TtsProviderError("invalid_response", "百炼音频地址无效")
-    if parts.username or parts.password or len(url) > 4096:
-        raise TtsProviderError("invalid_response", "百炼音频地址格式无效")
+    url = _bailian_audio_url(url)
     req = Request(url, headers={"User-Agent": "shanoye-carcloud/1.0", "Accept": "audio/*, */*"})
     try:
         with urlopen(req, timeout=timeout) as resp:

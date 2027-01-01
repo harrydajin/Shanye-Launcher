@@ -67,12 +67,13 @@ fun WallpaperLayer(modifier: Modifier = Modifier) {
     // 系统动态壁纸模式：背后由系统 WallpaperService 渲染（如 Wallpaper Engine），
     // 这一层不再画任何自带背景，只留透明区域 + 很淡的压暗遮罩。
     val live = remember(version) { Wallpaper.isSystemLive(ctx) }
+    val lakeStill = remember(version) { Wallpaper.lakeStill(ctx) }
     val ownWall = remember(version) { com.example.carlauncher.data.SystemLiveWallpaper.isOwnActive(ctx) }
     val nightShown = LocalNightFade.current >= 0.5f
     // 本地导入的应用内动态壁纸：按昼夜槽位取视频，缺一个时段时用另一个时段顶着
     val dynDay = remember(version) { Wallpaper.dynamicPath(ctx, false) }
     val dynNight = remember(version) { Wallpaper.dynamicPath(ctx, true) }
-    val dynPath = if (live) null else if (nightShown) (dynNight ?: dynDay) else (dynDay ?: dynNight)
+    val dynPath = if (live || lakeStill) null else if (nightShown) (dynNight ?: dynDay) else (dynDay ?: dynNight)
     val dynamicCover by produceState<ImageBitmap?>(null, dynPath) {
         value = if (dynPath == null) null else withContext(Dispatchers.IO) {
             val cover = WallpaperLibrary.coverForVideoPath(ctx, dynPath)
@@ -453,7 +454,10 @@ fun WallpaperLayer(modifier: Modifier = Modifier) {
                     .fillMaxSize()
                     .drawBehind {
                         val a = if (ownWall) 0.03f else 0.10f + 0.08f * dark.value
-                        if (a > 0f) drawRect(Color.Black, alpha = a)
+                        // Android 8 透明窗口局部重绘可能保留上一次的遮罩，直接写入目标透明度。
+                        if (android.os.Build.VERSION.SDK_INT <= 27) {
+                            drawRect(Color.Black, alpha = a, blendMode = androidx.compose.ui.graphics.BlendMode.Src)
+                        } else if (a > 0f) drawRect(Color.Black, alpha = a)
                     }
             )
         } else {
