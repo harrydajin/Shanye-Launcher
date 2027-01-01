@@ -1,5 +1,6 @@
-"""Extract only the pinned Sherpa model ZIP from a Shanye Voice release."""
+"""Prepare the pinned Sherpa model from a standalone ZIP or full Shanye Voice APK."""
 import argparse
+import contextlib
 import hashlib
 import os
 from pathlib import Path
@@ -16,13 +17,19 @@ ASSETS = Path(__file__).resolve().parents[1] / "voice/src/main/assets/offline"
 
 def prepare(apk, output=ASSETS):
     output.mkdir(parents=True, exist_ok=True)
-    with ZipFile(apk) as archive, tempfile.TemporaryDirectory(dir=output) as temp:
+    standalone = apk.suffix.lower() == ".zip"
+    source_file = contextlib.nullcontext() if standalone else ZipFile(apk)
+    with source_file as archive, tempfile.TemporaryDirectory(dir=output) as temp:
         for name, (size, checksum) in MODELS.items():
             member = "assets/offline/" + name
-            if archive.namelist().count(member) != 1 or archive.getinfo(member).file_size != size:
+            if standalone:
+                if apk.stat().st_size != size:
+                    raise ValueError(f"Wrong size: {name}")
+            elif archive.namelist().count(member) != 1 or archive.getinfo(member).file_size != size:
                 raise ValueError(f"Missing, duplicate or wrong size: {name}")
             digest = hashlib.sha256()
-            with archive.open(member) as source, (Path(temp) / name).open("wb") as target:
+            stream = apk.open("rb") if standalone else archive.open(member)
+            with stream as source, (Path(temp) / name).open("wb") as target:
                 while block := source.read(128 * 1024):
                     digest.update(block)
                     target.write(block)
@@ -35,5 +42,5 @@ def prepare(apk, output=ASSETS):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("apk", type=Path)
-    prepare(parser.parse_args().apk)
+    parser.add_argument("source", type=Path)
+    prepare(parser.parse_args().source)

@@ -56,8 +56,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download v0.7.55 --repo harrydajin/Shanye-Launcher --pattern Shanye-Voice-1.0.76-arm64-v8a.apk --dir "$RUNNER_TEMP"
-          python3 scripts/prepare_voice_models.py "$RUNNER_TEMP/Shanye-Voice-1.0.76-arm64-v8a.apk"
+          gh release download model-sherpa-r1 --repo harrydajin/Shanye-Launcher --pattern model-sherpa-r1.zip --dir "$RUNNER_TEMP"
+          python3 scripts/prepare_voice_models.py "$RUNNER_TEMP/model-sherpa-r1.zip"
       - name: Run JVM unit tests and module Kotlin compile
         run: >-
           ./gradlew

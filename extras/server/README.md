@@ -4,7 +4,7 @@
 
 ## 推荐使用构建工具
 
-首次搭建可[下载山野云端构建工具 1.6](https://github.com/harrydajin/Shanye-Launcher/releases/tag/v0.7.55)，按[中文使用指南](BUILDER.md)操作。图形版可在部署时设置首个账号，首页「管理车机账号」支持新增、重置密码、撤销会话及停用或恢复。Linux 本地终端运行 `python3 cloud_builder.py --local`。
+首次搭建可[下载山野云端构建工具 1.6](https://github.com/harrydajin/Shanye-Launcher/releases/tag/v0.7.56)，按[中文使用指南](BUILDER.md)操作。图形版可在部署时设置首个账号，首页「管理车机账号」支持新增、重置密码、撤销会话及停用或恢复。Linux 本地终端运行 `python3 cloud_builder.py --local`。
 
 ## 车机登录策略
 
