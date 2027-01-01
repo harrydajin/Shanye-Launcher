@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  * 模型随 APK 打包，唤醒不需要账号、网络或第三方鉴权。
  * VOICE_RECOGNITION 立体声 @16k，ch0=播放回采参考、ch1=麦克风，SpeexDSP 做 AEC 后
- * 取单声道送 KWS。不支持云知声闭源 AEC，也不依赖它。
+ * 取单声道送 KWS。可选的本机回声消除扩展只用于双声道输入。
  */
 object SherpaWake {
     @Volatile internal var interrupt: SpeechInterrupt? = null
@@ -43,8 +43,8 @@ object SherpaWake {
     private var spotter: KeywordSpotter? = null
     @Volatile
     private var running = false
-    @Volatile
-    private var word: String = ""
+    internal data class Profile(val word: String, val useExtension: Boolean)
+    @Volatile private var activeProfile: Profile? = null
     @Volatile
     private var onHit: (() -> Unit)? = null
     private var rec: AudioRecord? = null
@@ -90,12 +90,15 @@ object SherpaWake {
     }
 
     /**
-     * 启动监听。已经在听同一个词就复用（只更新回调）。
+     * 唤醒词和回声消除方案都没有改变时才复用当前监听。
      * 非中文唤醒词或缺少模型时返回 false。
      */
     fun start(ctx: Context, keyword: String, hit: () -> Unit): Boolean {
         val w = keyword.trim().ifBlank { VoiceBridge.WAKE_WORD }
-        if (running && w == word) {
+        VoiceNative.detect(ctx)
+        val useExtension = VoiceBridge.aecEngine(ctx) == VoiceBridge.AEC_UNISOUND
+        val profile = Profile(w, useExtension)
+        if (running && activeProfile == profile) {
             onHit = hit
             return true
         }
@@ -130,11 +133,11 @@ object SherpaWake {
         }
         var startGen = 0
         val realThread = Thread({
-            runWorker(startGen, kws, newStream, newRec, stereo, w)
+            runWorker(startGen, kws, newStream, newRec, stereo, w, ctx.applicationContext, useExtension)
         }, "sherpa-kws").apply { isDaemon = true }
         synchronized(stateLock) {
             startGen = ++generation
-            word = w
+            activeProfile = profile
             onHit = hit
             stream = newStream
             rec = newRec
@@ -143,7 +146,7 @@ object SherpaWake {
             running = true
         }
         realThread.start()
-        Log.i(TAG, "开源唤醒已启动：$w（${if (stereo) "立体声+Speex AEC" else "单声道"}）")
+        Log.i(TAG, "开源唤醒已启动：$w（${if (stereo) "立体声" else "单声道"}）")
         return true
     }
 
@@ -154,9 +157,15 @@ object SherpaWake {
         myRec: AudioRecord,
         stereo: Boolean,
         w: String,
+        context: Context,
+        useExtension: Boolean,
     ) {
         try {
-            if (stereo) pumpStereo(gen, kws, myStream, myRec) else pumpMono(gen, kws, myStream, myRec)
+            if (!stereo) pumpMono(gen, kws, myStream, myRec)
+            else if (!useExtension || !pumpExtension(context, gen, kws, myStream, myRec)) {
+                if (useExtension) Log.w(TAG, "回声消除扩展不可用，回退 SpeexDSP")
+                pumpStereo(gen, kws, myStream, myRec)
+            }
         } catch (t: Throwable) {
             if (gen == generation) Log.w(TAG, "开源唤醒音频线程异常", t)
         } finally {
@@ -172,6 +181,44 @@ object SherpaWake {
                 }
             }
             Log.i(TAG, "开源唤醒监听结束（$w）")
+        }
+    }
+
+    private fun pumpExtension(ctx: Context, gen: Int, kws: KeywordSpotter, stream: OnlineStream, rec: AudioRecord): Boolean {
+        val processor = VoiceNative.open(ctx) ?: return false
+        try {
+            val stereo = ByteArray(600 * 4)
+            var samples = FloatArray(600)
+            var empty = 0
+            var live = false
+            while (running && gen == generation && !fired.get()) {
+                var size = 0
+                while (size < stereo.size && running && gen == generation) {
+                    val n = rec.read(stereo, size, stereo.size - size)
+                    if (n <= 0) return true
+                    size += n
+                }
+                if (size != stereo.size || !running || gen != generation) return true
+                val mono = runCatching { processor.process(stereo, null) }.getOrElse { return false }
+                if (mono == null || mono.isEmpty()) {
+                    if (++empty >= 8) return false
+                    continue
+                }
+                empty = 0
+                if (mono.size % 2 != 0 || mono.size > stereo.size) return false
+                if (!live) { Log.i(TAG, "云知声扩展已输出音频"); live = true }
+                val capture = interrupt
+                capture?.accept(stereo, mono)
+                if (capture?.stream != null) continue
+                if (samples.size != mono.size / 2) samples = FloatArray(mono.size / 2)
+                for (i in samples.indices) {
+                    samples[i] = ((mono[i * 2 + 1].toInt() shl 8) or (mono[i * 2].toInt() and 255)) / 32768f
+                }
+                if (feed(gen, kws, stream, samples)) return true
+            }
+            return true
+        } finally {
+            runCatching { processor.release() }
         }
     }
 
@@ -293,9 +340,9 @@ object SherpaWake {
 
     fun isRunning(): Boolean = running
 
-    fun matches(keyword: String): Boolean {
+    fun matches(keyword: String, engine: String): Boolean {
         val w = keyword.trim().ifBlank { VoiceBridge.WAKE_WORD }
-        return running && w == word
+        return running && activeProfile == Profile(w, engine == VoiceBridge.AEC_UNISOUND)
     }
 
     /** 释放模型，灭屏停服务时调用，避免常驻占内存 */

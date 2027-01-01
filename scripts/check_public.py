@@ -1,4 +1,5 @@
 """Check tracked release inputs and optional APKs without echoing matched values."""
+import hashlib
 import io
 import ipaddress
 from pathlib import Path
@@ -11,6 +12,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 SELF = Path(__file__).relative_to(ROOT).as_posix()
 MODULES = {"app", "voice", "island", "wallpaper", "obdbridge", "scene-engine"}
+MISANS_SHA256 = "709e993e8381d7c7a542c094b0832280cae7a1a31131a7b250277852690dcd49"
 EXAMPLES = {"extras/server/.env.example", "extras/server/carcloud.env.example",
             "keystore.properties.example"}
 NEVER = ("audiolink", "carcast", "carremote", "carcloud_cert", "libaikit", "aikit.aar",
@@ -64,12 +66,21 @@ def annotation_string_refs(data, match):
                for tag, index in struct.iter_unpack("<BH", data[start:stop]))
 
 
-def scan(name, data, errors, depth=0):
+def scan(name, data, errors, depth=0, *, embedded_font=False):
     if name == SELF:
         return
     low = name.lower()
     file = low.split("/")[-1]
-    if (file in {"libscenejni.so", "misans_vf.ttf"} or low.endswith(".mpkg")
+    if (file == "libaec.so" or low.endswith("assets/shanye/service.txt") or
+            file in {"private-cloud.apk", "private-voice.apk", "private-scene.apk"}):
+        errors.add((name, "local extension data"))
+    # AAPT can shorten the resource name. Only the known embedded font in a credited
+    # launcher APK is allowed. A loose font (including a renamed file) stays excluded.
+    if file == "misans_vf.ttf" or data.startswith(b"\x00\x01\x00\x00"):
+        known_font = hashlib.sha256(data).hexdigest() == MISANS_SHA256
+        if (file == "misans_vf.ttf" or known_font) and not (embedded_font and known_font):
+            errors.add((name, "standalone, unknown or uncredited MiSans font"))
+    if (file == "libscenejni.so" or low.endswith(".mpkg")
             or "/assets/fonts/" in low or "/assets/shaders/" in low or "/assets/materials/" in low):
         errors.add((name, "excluded third-party renderer, scene or font"))
     if (low.endswith(EXTS) or file in ("keystore.properties", "local.properties",
@@ -87,11 +98,18 @@ def scan(name, data, errors, depth=0):
             if depth >= 4 or sum(e.file_size for e in z.infolist()) > 512 * 1024 * 1024:
                 errors.add((name, "oversize or nested archive needs review"))
                 return
+            desktop_font = (depth == 1 and low.endswith(".apk") and
+                            "AndroidManifest.xml" in z.namelist() and
+                            "com.example.carlauncher".encode("utf-16-le") in z.read("AndroidManifest.xml") and
+                            any("MiSans · 小米".encode() in z.read(n) for n in z.namelist()
+                                if re.fullmatch(r"classes[0-9]*\.dex", n)))
             for entry in z.infolist():
                 if entry.file_size > MAX_ENTRY or entry.flag_bits & 1:
                     errors.add((name, "unreadable archive member"))
                 elif not entry.is_dir():
-                    scan(name + "!/" + entry.filename, z.read(entry), errors, depth + 1)
+                    allowed = desktop_font and re.fullmatch(r"res/(?:font/)?[\w-]+\.ttf", entry.filename)
+                    scan(name + "!/" + entry.filename, z.read(entry), errors, depth + 1,
+                         embedded_font=bool(allowed))
         return
     if PRIVATE.search(data) and (
             not low.endswith(".dex") or PRIVATE.search(VOSK_LAMBDA.sub(b" ", data))):

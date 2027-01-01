@@ -8,7 +8,7 @@
 -dontwarn com.iflytek.**
 
 # 云知声 AEC：libaec.so 按 Java_com_unisound_jni_AEC_* 导出 JNI 符号，
-# 类名、包名、字段（handle 存 f 里）和方法名都不能被 R8 改掉
+# 类名、包名、句柄字段 a 和方法名都需要保留
 -keep class com.unisound.jni.** { *; }
 
 # sherpa-onnx：JNI 类和 native 方法按名称绑定，R8 改名会导致开源离线唤醒失效

@@ -97,10 +97,10 @@ internal object EffectShaders {
                 // Compress the wave field along the viewing axis, but retain vertical motion.
                 // The ratio also affects the footprint: fourfold vertical tiling aliases on a thin lake.
                 float stretch = mix(1.0,sqrt(max(1.0,a.w)),smoothstep(.7,1.0,a.z));
-                vec2 q = (uv - axis(b.x)*b.y*t) * vec2(1.0,a.w/stretch) / a.z;
+                vec2 q = uv * vec2(1.0,a.w/stretch) / a.z + axis(b.x+1.5707963)*b.y*t;
                 if (frame.y > 0.5) {
                     // Two independently scrolling samples from the package normal map.
-                    vec2 wind = t*a.y*vec2(.68,.44);
+                    vec2 wind = vec2(t*a.y);
                     vec2 n1 = texture2D(auxiliary,fract(q+wind)).rg;
                     vec2 n2 = texture2D(auxiliary,fract(q*1.63-wind.yx)).rg;
                     vec2 wave = (n1+n2-1.0)*vec2(1.0,stretch/max(1.0,a.w));
@@ -110,7 +110,7 @@ internal object EffectShaders {
                     displacement *= 1.0-.27*smoothstep(1.0,2.0,stretch);
                     result = sampleAt(uv + wave*a.x*mask*displacement);
                 } else {
-                    float phase = t * a.y * 23.0;
+                    float phase = t * a.y * 36.0;
                     float r = q.y*36.0 + phase + 1.6*sin(q.x*18.0 - phase*.6);
                     float s = q.y*57.0 - phase*.8 + 2.5*sin(q.x*11.0 + phase);
                     vec2 displacement = vec2(cos(r)+.42*sin(s),sin(s)+.38*cos(r));
@@ -159,7 +159,8 @@ internal object EffectShaders {
             } else if (op == WAVES) {
                 vec2 n = axis(a.w+1.5707963);
                 float u = dot(n,uv);
-                float crest = TAU*(u*a.z*(1.0+b.x*u) - t*a.y*.5);
+                // Wave and shake speeds are radians/second. Flow is cycles/second.
+                float crest = u*(a.z+b.x*u) + t*a.y;
                 result = sampleAt(uv + n*(sin(crest)+.25*sin(2.0*crest))*.021*a.x*mask);
             } else if (op == FLOW) {
                 // A neutral RG field is (128,128). Crossfade wrapped phases to avoid a reset jump.
@@ -167,7 +168,7 @@ internal object EffectShaders {
                 // A phase texture staggers resets across the flow field. Interpolate a pair
                 // of half-cycles with zero derivative at each reset to avoid a visible pulse.
                 float phase = frame.y > .5 ? texture2D(auxiliary,uv).r : uv.y+.3*uv.x;
-                float f = fract(t*a.y*2.0 + a.z*phase);
+                float f = fract(.25 + t*a.y + a.z*phase);
                 vec2 displacement = flow*a.x*.035;
                 float weight = smoothstep(0.0,1.0,abs(2.0*f-1.0));
                 result = mix(sampleAt(uv-displacement*(f-.5)),
@@ -178,7 +179,7 @@ internal object EffectShaders {
                 vec2 wind = axis(a.z-1.5707963);
                 result = sampleAt(uv + pow(max(mask,0.0),b.z)*a.x*.011*gust*wind);
             } else if (op == SHAKE) {
-                vec2 delta = sin(t*a.y*TAU*vec2(1.0,1.37)+uv.yx*5.0+a.z);
+                vec2 delta = sin(t*a.y*vec2(1.0,1.37)+uv.yx*5.0+a.z);
                 result = sampleAt(uv + mask*a.x*.016*delta);
             } else if (op == DEPTH) {
                 // Some flares have a flat plane and no mouse sensitivity. Use touch as tilt on head units.
@@ -186,7 +187,7 @@ internal object EffectShaders {
                 vec2 camera = tilt + (inputPt.xy-.5)*inputPt.w*sensitivity;
                 result = sampleAt(uv + (mask-a.z)*a.xy*camera*.035);
             } else if (op == SCROLL) {
-                p = uv*a.zw + t*a.xy;
+                p = (uv + t*a.xy)*a.zw;
                 if (a.x != 0.0 || a.z != 1.0) p.x = fract(p.x);
                 if (a.y != 0.0 || a.w != 1.0) p.y = fract(p.y);
                 result = mix(base,sampleAt(p),mask);

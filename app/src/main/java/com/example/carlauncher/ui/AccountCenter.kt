@@ -60,9 +60,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 「设置 → 账号」：账号密码 / 手机扫码登录。
+ * 「设置 → 云端服务」：账号密码 / 手机扫码登录。
  *
- * 云端语音、内容资源、地理查询、更新与工具统一跟随账号登录会话授权；
+ * 云端语音、内容资源、地理查询、自建更新与工具统一跟随账号登录会话授权；
  * 退出登录会撤销服务端会话并清除本机令牌，不保留任何内置凭证。
  * 自建服务放在下方配置区域，只显示用户自己填写的地址。
  */
@@ -89,9 +89,8 @@ fun AccountCenterSection() {
     var rememberPassword by remember {
         mutableStateOf(ServiceSecretStore.hasRememberedPassword(ctx))
     }
-    var loginMethod by remember { mutableStateOf("qr") }
+    var loginMethod by remember(revision) { mutableStateOf("password") }
     var autoLoginChecked by remember { mutableStateOf(false) }
-    var showAdvanced by remember { mutableStateOf(true) }
     var probeBusy by remember { mutableStateOf(false) }
     var probeResult by remember { mutableStateOf<String?>(null) }
     var qrSession by remember { mutableStateOf<QrLoginSession?>(null) }
@@ -102,14 +101,34 @@ fun AccountCenterSection() {
 
     val prefs = remember(revision) { AppEndpoints.serviceSettings(ctx) }
     val mode = prefs.mode
+    var showAdvanced by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(mode != ServiceMode.CUSTOM) }
+    var connecting by remember { mutableStateOf(false) }
+    var connectError by remember { mutableStateOf<String?>(null) }
+    var quickDraft by remember(revision) { mutableStateOf(prefs.customVoiceBase.ifBlank { prefs.customContentBase }) }
+    var checkedAccess by remember { mutableStateOf<Pair<String, ServiceProbe.Access>?>(null) }
     val hasRuntime = remember(revision) { AppEndpoints.hasRuntimeAccountToken(ctx) }
     val hasCredential = remember(revision) { AppEndpoints.hasAccountCredential(ctx) }
     val loginBase = remember(revision, mode) { AccountClient.loginBase(ctx) }
-    val canPasswordLogin = remember(revision, mode, hasCredential, loginBase) {
-        !hasCredential && loginBase.isNotBlank()
-    }
-    val qrAvailable = remember(revision, mode, hasCredential, loginBase) {
-        !hasCredential && loginBase.isNotBlank()
+    var access by remember(revision, loginBase) { mutableStateOf<ServiceProbe.Access?>(null) }
+    var manualLogin by remember(revision, loginBase) { mutableStateOf(false) }
+    var probeTick by remember { mutableIntStateOf(0) }
+    val configured = mode == ServiceMode.CUSTOM && loginBase.isNotBlank()
+    val canPasswordLogin = configured && !hasCredential && (access == ServiceProbe.Access.REQUIRED || manualLogin)
+    val qrAvailable = canPasswordLogin
+    LaunchedEffect(revision, loginBase, hasCredential, probeTick) {
+        if (!configured || hasCredential) return@LaunchedEffect
+        val checked = checkedAccess
+        checkedAccess = null
+        if (checked != null && checked.first == loginBase) {
+            access = checked.second
+            return@LaunchedEffect
+        }
+        val epoch = AppEndpoints.authEpoch
+        val voice = AppEndpoints.voiceBase(ctx).isNotBlank()
+        access = null
+        val detected = withContext(Dispatchers.IO) { ServiceProbe.access(ctx, loginBase, voice) }
+        if (epoch == AppEndpoints.authEpoch && loginBase == AccountClient.loginBase(ctx) && access == null) access = detected
     }
     val activeLoginMethod = when {
         !hasCredential && loginMethod == "qr" && qrAvailable -> "qr"
@@ -140,7 +159,8 @@ fun AccountCenterSection() {
     }
 
     val startQr: () -> Unit = start@{
-        if (qrStarting) return@start
+        if (qrStarting || !qrAvailable || loginMethod != "qr") return@start
+        val epoch = AppEndpoints.authEpoch
         qrStarting = true
         qrMessage = null
         qrSession = null
@@ -149,6 +169,10 @@ fun AccountCenterSection() {
             val qrBase = AccountClient.activeBase(ctx)
             val result = withContext(Dispatchers.IO) {
                 AccountClient.startQr(ctx, model.ifBlank { "Android 设备" }, "android", qrBase)
+            }
+            if (epoch != AppEndpoints.authEpoch || loginMethod != "qr" || qrBase != AccountClient.loginBase(ctx)) {
+                qrStarting = false
+                return@launch
             }
             when (result) {
                 is QrStartResult.Ok -> {
@@ -164,7 +188,7 @@ fun AccountCenterSection() {
         }
     }
 
-    // 登录前默认显示二维码；切到账号密码时停止轮询并隐藏二维码，切回扫码时再自动获取
+    // 只有用户明确选择扫码才向服务器申请二维码。
     LaunchedEffect(activeLoginMethod, qrAvailable, revision) {
         if (!qrAvailable || activeLoginMethod != "qr") {
             qrSession = null
@@ -411,7 +435,7 @@ fun AccountCenterSection() {
         usernameDraft = ServiceSecretStore.readRememberedUsername(ctx)
         passwordDraft = ""
         rememberPassword = false
-        loginMethod = "qr"
+        loginMethod = "password"
         autoLoginChecked = false
         statusMessage = null
         verifyMessage = null
@@ -432,6 +456,7 @@ fun AccountCenterSection() {
     }
 
     val saveCustom: () -> Unit = save@{
+        if (connecting) return@save
         if (listOf(voiceDraft, contentDraft, geoDraft, releaseDraft).all { it.isBlank() } ||
             !ServiceConfigRules.validateDrafts(voiceDraft, contentDraft, geoDraft, releaseDraft)) {
             Toast.makeText(
@@ -453,6 +478,10 @@ fun AccountCenterSection() {
             Toast.makeText(ctx, "保存失败，请重试", Toast.LENGTH_LONG).show()
             return@save
         }
+        showAdvanced = false
+        editing = false
+        connectError = null
+        usernameDraft = ServiceSecretStore.readRememberedUsername(ctx)
         passwordDraft = ""
         rememberPassword = false
         autoLoginChecked = true
@@ -473,12 +502,17 @@ fun AccountCenterSection() {
         revision++
         Toast.makeText(
             ctx,
-            if (tokenOk) "已切换为自建服务" else "地址已保存，但登录会话保存失败",
+            if (!tokenOk) "地址已保存，但登录会话保存失败"
+            else if (checkedAccess?.second == ServiceProbe.Access.REQUIRED && !AppEndpoints.hasAccountCredential(ctx))
+                "云端已连接，请登录车机账号" else "云端配置已保存",
             Toast.LENGTH_LONG
         ).show()
     }
 
     val resetToAccountService: () -> Unit = {
+        editing = true
+        checkedAccess = null
+        connectError = null
         val liveMode = AppEndpoints.serviceMode(ctx)
         val token = AppEndpoints.accountToken(ctx)
         val logoutBase = if (liveMode == ServiceMode.CUSTOM) AccountClient.activeBase(ctx) else ""
@@ -496,7 +530,7 @@ fun AccountCenterSection() {
         usernameDraft = ServiceSecretStore.readRememberedUsername(ctx)
         passwordDraft = ""
         rememberPassword = false
-        loginMethod = "qr"
+        loginMethod = "password"
         autoLoginChecked = false
         profile = null
         statusMessage = null
@@ -515,19 +549,200 @@ fun AccountCenterSection() {
         ).show()
     }
 
+    val extensionBase = remember(revision, com.example.carlauncher.data.AppRepository.version.intValue) {
+        com.example.carshared.LocalExtensions.cloud(ctx)
+    }
+    val connect: (String, Boolean) -> Unit = connect@{ raw, extension ->
+        if (connecting || loggingIn || probeBusy) return@connect
+        val base = ServiceConfigRules.quickBase(raw)
+        if (base == null) {
+            connectError = "请填写域名，例如 cloud.example.com。分路径部署请用高级设置。"
+            return@connect
+        }
+        val epoch = AppEndpoints.authEpoch
+        val startRevision = revision
+        connecting = true
+        connectError = null
+        scope.launch {
+            val policy = withContext(Dispatchers.IO) { ServiceProbe.access(ctx, base, true) }
+            connecting = false
+            if (revision != startRevision || epoch != AppEndpoints.authEpoch ||
+                (!extension && raw != quickDraft) ||
+                (extension && raw != com.example.carshared.LocalExtensions.cloud(ctx))) return@launch
+            connectError = when (policy) {
+                ServiceProbe.Access.DIRECT, ServiceProbe.Access.REQUIRED -> null
+                ServiceProbe.Access.DENIED -> "服务器拒绝访问，请联系管理员。原配置未改动。"
+                ServiceProbe.Access.UNREACHABLE -> "连接失败，请检查网络、域名和 HTTPS 证书。原配置未改动。"
+                else -> "未识别到山野云端，请核对域名或使用高级设置。原配置未改动。"
+            }
+            if (connectError != null) return@launch
+            voiceDraft = base
+            contentDraft = base
+            geoDraft = base
+            releaseDraft = if (extension || base == extensionBase) "" else base
+            tokenDraft = ""
+            checkedAccess = if (hasCredential && loginBase == base) null else base to policy
+            saveCustom()
+        }
+    }
     Column {
-        Section("云端账号") {
-            Spacer(Modifier.height(4.dp))
-            if (!hasCredential) {
-                Text(
-                    if (mode == ServiceMode.CUSTOM) "请登录自己的服务器，或在下方填写设备令牌。"
-                    else "本地功能已启用。要连接自己的服务器，请在下方填写地址。",
-                    color = t.textTertiary,
-                    fontSize = 12.sp
-                )
-                Spacer(Modifier.height(8.dp))
+        Column {
+            if (extensionBase != null && !hasCredential && (mode != ServiceMode.CUSTOM ||
+                    prefs.customVoiceBase != extensionBase || prefs.customContentBase != extensionBase ||
+                    prefs.customGeoBase != extensionBase || prefs.customReleaseBase.isNotBlank())) {
+                SettingRow(title = "使用本机云端扩展", desc = "接入 $extensionBase，工具优先从云端获取，桌面更新仍走 GitHub",
+                    state = "接入", ok = false) {
+                    if (com.example.carshared.LocalExtensions.cloud(ctx) == extensionBase) {
+                        connect(extensionBase, true)
+                    }
+                }
             }
 
+        }
+
+        Section("连接设置") {
+            if (configured) SettingRow(
+                title = "云端地址",
+                desc = loginBase,
+                state = if (editing) "收起" else "修改",
+                ok = !editing
+            ) {
+                if (!connecting) {
+                    editing = !editing
+                    showAdvanced = false
+                    connectError = null
+                    quickDraft = loginBase
+                }
+            }
+            if (editing || !configured) {
+                if (!showAdvanced) ServiceAddressField(
+                    label = "云端域名",
+                    value = quickDraft,
+                    placeholder = "cloud.example.com",
+                    hint = if (configured) "连接成功后会替换各项地址。换站点需重新登录。"
+                    else "填入构建工具提供的域名即可自动配置语音、壁纸、地理和更新服务。"
+                ) { if (!connecting && it.length <= 180) { quickDraft = it; connectError = null } }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!showAdvanced) {
+                        AccountPrimaryChip(label = if (connecting) "正在连接…" else "连接云端") {
+                            connect(quickDraft, false)
+                        }
+                        Spacer(Modifier.width(10.dp))
+                    }
+                    ActionChip(if (showAdvanced) "返回快速连接" else "高级设置") {
+                        if (!connecting) { showAdvanced = !showAdvanced; connectError = null }
+                    }
+                }
+            }
+            connectError?.let { Text(it, color = t.danger, fontSize = 14.sp) }
+
+            if (showAdvanced) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "各项须使用相同的 HTTPS 主机和端口。语音、内容和地理服务留空时停用。",
+                    color = t.textTertiary,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp
+                )
+                Spacer(Modifier.height(4.dp))
+                ServiceAddressField(
+                    label = "语音服务",
+                    value = voiceDraft,
+                    placeholder = "https://cloud.example.com",
+                    hint = "用于 /voice/understand、/voice/tts、/asr 与 /voice/ping"
+                ) { if (it.length <= 180) voiceDraft = it }
+                ActionChip("将语音地址用于全部服务") {
+                    contentDraft = voiceDraft
+                    geoDraft = voiceDraft
+                    releaseDraft = voiceDraft
+                }
+                Spacer(Modifier.height(6.dp))
+                ServiceAddressField(
+                    label = "内容资源",
+                    value = contentDraft,
+                    placeholder = "https://cloud.example.com",
+                    hint = "用于壁纸、语音模型下载。登录后允许网易云和酷狗查询在线歌词。"
+                ) { if (it.length <= 180) contentDraft = it }
+                ServiceAddressField(
+                    label = "地理查询",
+                    value = geoDraft,
+                    placeholder = "https://cloud.example.com",
+                    hint = "用于地名查询。天气联网可在桌面天气卡上单独开启。"
+                ) { if (it.length <= 180) geoDraft = it }
+                Spacer(Modifier.height(6.dp))
+                ServiceAddressField(
+                    label = "更新与工具（独立发布源）",
+                    value = releaseDraft,
+                    placeholder = "https://cloud.example.com",
+                    hint = "留空时桌面更新走 GitHub，工具优先查已配置的云端，缺包时查 GitHub"
+                ) { if (it.length <= 180) releaseDraft = it }
+                Spacer(Modifier.height(6.dp))
+                if (hasRuntime || canPasswordLogin) ServiceAddressField(
+                    label = "会话令牌（自建服务）",
+                    value = tokenDraft,
+                    placeholder = if (hasRuntime) "地址不变时留空保留，换地址需重新登录" else "服务端签发的会话令牌（可留空）",
+                    hint = "建议使用账号登录。此处只填写自建服务签发的设备令牌，切勿填写上游 AI 或语音密钥。",
+                    visualTransformation = PasswordVisualTransformation()
+                ) { if (it.length <= 4096) tokenDraft = it }
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AccountPrimaryChip(label = "保存高级配置") { saveCustom() }
+                }
+            }
+            if (configured || statusMessage != null) {
+                if (configured) Row(verticalAlignment = Alignment.CenterVertically) {
+                    ActionChip(if (probeBusy) "正在测试…" else "测试连通性") {
+                        if (!probeBusy) {
+                            probeBusy = true
+                            probeResult = null
+                            scope.launch {
+                                val epoch = AppEndpoints.authEpoch
+                                val items = withContext(Dispatchers.IO) { ServiceProbe.test(ctx) }
+                                if (epoch != AppEndpoints.authEpoch) {
+                                    probeBusy = false
+                                    return@launch
+                                }
+                                if (!hasCredential && items.any { it.loginRequired }) access = ServiceProbe.Access.REQUIRED
+                                probeResult = items.joinToString("\n") { item ->
+                                    "${item.label}：${if (item.ok) "正常" else "异常"} · ${item.detail}"
+                                }
+                                probeBusy = false
+                            }
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    if (editing && !connecting) ActionChip("清除并仅本地使用", onClick = resetToAccountService)
+                }
+                if (probeProgressText(probeBusy, probeResult) != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        probeProgressText(probeBusy, probeResult).orEmpty(),
+                        color = t.textSecondary,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp
+                    )
+                }
+                if (probeResult != null) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "按当前已保存配置测试，不会消耗语音合成、AI 意图或账号额度。",
+                        color = t.textTertiary,
+                        fontSize = 12.sp
+                    )
+                }
+                if (statusMessage != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        statusMessage.orEmpty(),
+                        color = t.danger,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp
+                    )
+                }
+            }
+        }
+
+        Section("访问状态") {
             when {
                 hasCredential -> {
                     SettingRow(
@@ -671,18 +886,40 @@ fun AccountCenterSection() {
                     }
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        "云端语音、内容资源、地理查询与更新/工具服务共用当前登录会话；语音、壁纸等独立应用会通过同签名共享配置自动跟随。主动退出登录会通知服务端撤销当前设备会话、清除本机令牌和记住的密码，之后需要重新登录才能使用云端功能。",
+                        "自建语音、内容、地理和更新服务共用登录会话。语音、壁纸等独立应用会通过同签名共享配置自动跟随。主动退出登录会通知服务端撤销当前设备会话、清除本机令牌和记住的密码，之后需要重新登录才能使用云端功能。",
                         color = t.textTertiary,
                         fontSize = 13.sp,
                         lineHeight = 19.sp
                     )
                 }
 
-                mode != ServiceMode.CUSTOM -> {
-                    Text("本版本不提供公共账号或默认云端。自建服务配置只保存在本机。", color = t.textTertiary, fontSize = 13.sp)
+                !configured -> {
+                    Text("仅本地使用。填写自己的 HTTPS 服务地址后，允许直接访问的功能即可使用。", color = t.textTertiary, fontSize = 13.sp)
+                }
+
+                !canPasswordLogin -> {
+                    val description = when (access) {
+                        null -> "正在检查服务器的访问要求…"
+                        ServiceProbe.Access.DIRECT -> "服务已连接，可直接使用。个别受保护的功能可能需要单独授权。"
+                        ServiceProbe.Access.DENIED -> "服务器拒绝了访问检查，请核对地址和访问权限。"
+                        ServiceProbe.Access.UNREACHABLE -> "暂时无法连接服务器，请检查网络、地址和 HTTPS 证书。"
+                        else -> "地址已保存，使用各项功能时由服务器决定是否需要登录。"
+                    }
+                    Text(description, color = t.textSecondary, fontSize = 14.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ActionChip("重新检测") { probeTick++ }
+                        Spacer(Modifier.width(10.dp))
+                        ActionChip("手动登录") { manualLogin = true }
+                    }
                 }
 
                 else -> {
+                    if (access == ServiceProbe.Access.REQUIRED) {
+                        Text("请使用「山野云端 → 管理车机账号」中创建的账号。也可在手机上扫码登录。", color = t.textSecondary, fontSize = 14.sp)
+                    } else {
+                        ActionChip("收起登录选项") { tokenDraft = ""; manualLogin = false; loginMethod = "password" }
+                    }
                     LoginEntryArea(
                         canPasswordLogin = canPasswordLogin,
                         qrAvailable = qrAvailable,
@@ -707,128 +944,12 @@ fun AccountCenterSection() {
                             qrMessage = null
                         }
                     )
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        "使用自建服务管理员创建的账号登录。也可以在下方填写服务器签发的设备令牌。",
-                        color = t.textTertiary,
-                        fontSize = 13.sp,
-                        lineHeight = 19.sp
-                    )
                 }
             }
         }
 
-        Section("自建服务配置") {
-            SettingRow(
-                title = "自建服务",
-                desc = "连接由你部署的服务器。语音和壁纸会自动使用同签名桌面的配置。",
-                state = when {
-                    mode == ServiceMode.CUSTOM -> "使用中"
-                    showAdvanced -> "编辑中"
-                    else -> "未启用"
-                },
-                ok = mode == ServiceMode.CUSTOM
-            ) { showAdvanced = !showAdvanced }
-
-            if (showAdvanced) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "同一服务器可同时提供四项服务。留空表示停用，各项须使用相同的 HTTPS 主机和端口。",
-                    color = t.textTertiary,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp
-                )
-                Spacer(Modifier.height(4.dp))
-                ServiceAddressField(
-                    label = "语音服务",
-                    value = voiceDraft,
-                    placeholder = "https://cloud.example.com",
-                    hint = "用于 /voice/understand、/voice/tts、/asr 与 /voice/ping"
-                ) { if (it.length <= 180) voiceDraft = it }
-                ActionChip("将语音地址用于全部服务") {
-                    contentDraft = voiceDraft
-                    geoDraft = voiceDraft
-                    releaseDraft = voiceDraft
-                }
-                Spacer(Modifier.height(6.dp))
-                ServiceAddressField(
-                    label = "内容资源",
-                    value = contentDraft,
-                    placeholder = "https://cloud.example.com",
-                    hint = "用于壁纸、语音模型下载。登录后允许网易云和酷狗查询在线歌词。"
-                ) { if (it.length <= 180) contentDraft = it }
-                ServiceAddressField(
-                    label = "地理查询",
-                    value = geoDraft,
-                    placeholder = "https://cloud.example.com",
-                    hint = "用于地名查询。天气联网可在桌面天气卡上单独开启。"
-                ) { if (it.length <= 180) geoDraft = it }
-                Spacer(Modifier.height(6.dp))
-                ServiceAddressField(
-                    label = "更新与工具（独立发布源）",
-                    value = releaseDraft,
-                    placeholder = "https://cloud.example.com",
-                    hint = "只影响桌面更新与工具安装；留空时不检查更新、不下载工具"
-                ) { if (it.length <= 180) releaseDraft = it }
-                Spacer(Modifier.height(6.dp))
-                ServiceAddressField(
-                    label = "会话令牌（自建服务）",
-                    value = tokenDraft,
-                    placeholder = if (hasRuntime) "地址不变时留空保留，换地址需重新登录" else "服务端签发的会话令牌（可留空）",
-                    hint = "建议使用账号登录。此处只填写自建服务签发的设备令牌，切勿填写上游 AI 或语音密钥。",
-                    visualTransformation = PasswordVisualTransformation()
-                ) { if (it.length <= 4096) tokenDraft = it }
-                Spacer(Modifier.height(10.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    AccountPrimaryChip(label = "保存自建配置") { saveCustom() }
-                    Spacer(Modifier.width(10.dp))
-                    ActionChip("测试连通性") {
-                        if (!probeBusy) {
-                            probeBusy = true
-                            probeResult = null
-                            scope.launch {
-                                val items = withContext(Dispatchers.IO) { ServiceProbe.test(ctx) }
-                                probeResult = items.joinToString("\n") { item ->
-                                    "${item.label}：${if (item.ok) "正常" else "异常"} · ${item.detail}"
-                                }
-                                probeBusy = false
-                            }
-                        }
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    ActionChip("清除并仅本地使用", onClick = resetToAccountService)
-                }
-                if (probeProgressText(probeBusy, probeResult) != null) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        probeProgressText(probeBusy, probeResult).orEmpty(),
-                        color = t.textSecondary,
-                        fontSize = 13.sp,
-                        lineHeight = 19.sp
-                    )
-                }
-                if (probeResult != null) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "按当前已保存配置测试，不会消耗语音合成、AI 意图或账号额度。",
-                        color = t.textTertiary,
-                        fontSize = 12.sp
-                    )
-                }
-                if (statusMessage != null) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        statusMessage.orEmpty(),
-                        color = t.danger,
-                        fontSize = 13.sp,
-                        lineHeight = 19.sp
-                    )
-                }
-            }
-        }
-
-        Text(
-            "账号说明：登录前默认显示手机扫码，也可切换到账号密码登录；每次登录都会签发一枚独立的设备会话令牌。登录成功后会记住账号，勾选「记住密码」后下次启动会自动登录，直到主动退出登录。主动退出登录会立即撤销当前设备会话、清除本机令牌和记住的密码。暂不开放注册，账号由管理员创建。",
+        if (canPasswordLogin) Text(
+            "请使用服务器管理员提供的账号。只有选择扫码后才会申请二维码。勾选「记住密码」后，下次可以自动登录。",
             color = t.textTertiary,
             fontSize = 13.sp,
             lineHeight = 19.sp

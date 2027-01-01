@@ -54,7 +54,6 @@ class WallpaperDetailActivity : Activity() {
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
         hideSystemBars()
-        WallpaperAudioSpectrum.requestPermissionIfNeeded(this)
 
         scenePath = intent.getStringExtra(EXTRA_PATH).orEmpty()
         sceneTitle = intent.getStringExtra(EXTRA_TITLE) ?: scenePath
@@ -66,6 +65,16 @@ class WallpaperDetailActivity : Activity() {
             return
         }
 
+        if (file != null && !VideoWallpaper.isVideoPath(file.absolutePath) && !SceneExtension.supportsScenes(this)) {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("当前设备无法预览这张壁纸")
+                .setMessage("此类壁纸需要 OpenGL ES 3.0 或更高版本。文件已保留，当前壁纸不会改变。")
+                .setPositiveButton("返回", null)
+                .setOnDismissListener { finish() }
+                .show()
+            return
+        }
+        WallpaperAudioSpectrum.requestPermissionIfNeeded(this)
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
 
         baseKey = if (isMtFuji) scenePath else file!!.absolutePath

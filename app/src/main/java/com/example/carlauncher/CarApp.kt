@@ -158,6 +158,7 @@ class CarApp : Application() {
             registerWallpaperModeWatch()
             // 状态栏蓝牙图标：订阅车机蓝牙 App 的真实手机连接状态
             com.example.carlauncher.data.CarBt.start(this)
+            com.example.carlauncher.scene.SceneAssistant.init(this)
             // 插件卡片：第三方 APK 通过广播声明卡片、推数据，桌面统一渲染
             com.example.carlauncher.plugin.CardPlugins.init(this)
             // 亮屏才常驻监听唤醒词，灭屏停止释放麦克风
@@ -237,12 +238,13 @@ class CarApp : Application() {
      *
      * 不在 Application.onCreate 里直接 startWakeListen：此时桌面还没有可见 Activity，
      * 本机车机 ROM 会把前台服务请求挂成 app=null 的 ServiceRecord，后续再拉也起不来。
-     * 开机首次启动交给 MainActivity.onResume 的 resumeWakeIfNeeded，桌面可见后才发起。
+     * 老系统先让语音自检，其余交给 MainActivity.onResume，桌面可见后才发起。
      */
     private fun registerScreenWake() {
         val rx = object : android.content.BroadcastReceiver() {
             override fun onReceive(ctx: android.content.Context?, i: android.content.Intent?) {
                 com.example.carlauncher.nav.AmapStatus.screenChanged()
+                com.example.carlauncher.scene.SceneAssistant.onScreen(i?.action == android.content.Intent.ACTION_SCREEN_ON)
                 when (i?.action) {
                     android.content.Intent.ACTION_SCREEN_ON ->
                         com.example.carlauncher.voice.VoiceBridge.startWakeListen(ctx ?: this@CarApp)
@@ -278,7 +280,7 @@ class CarApp : Application() {
                 runCatching {
                     val pm = getSystemService(android.content.Context.POWER_SERVICE)
                         as android.os.PowerManager
-                    if (pm.isInteractive &&
+                    if (pm.isInteractive && com.example.carlauncher.util.AppForeground.isVisible &&
                         com.example.carlauncher.voice.VoiceBridge.isInstalled(this@CarApp)
                     ) {
                         com.example.carlauncher.voice.VoiceBridge.startWakeListen(this@CarApp)

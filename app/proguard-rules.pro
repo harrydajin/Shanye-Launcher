@@ -30,7 +30,3 @@
 
 -dontwarn org.jetbrains.annotations.**
 -dontwarn kotlinx.coroutines.**
-
-# HanLP portable：词典随包内置，内部按类名/资源名加载，不能混淆裁剪
--keep class com.hankcs.** { *; }
--dontwarn com.hankcs.**

@@ -41,8 +41,10 @@ object ServiceConfigWire {
     const val KEY_VOICE_TOKEN = "voiceToken"
     const val KEY_UPDATED_AT = "updatedAt"
 
-    /** 未登录账号且未启用自建服务时的统一提示。 */
-    const val LOGIN_OR_SELF_HOSTED = "请先在桌面「设置 → 账号」配置并登录自建服务"
+    const val SETUP_REQUIRED = "请先在桌面「设置 → 云端服务」填写服务地址"
+    const val LOGIN_OR_SELF_HOSTED = "服务器要求登录，请前往桌面「设置 → 云端服务」"
+    const val ACCESS_DENIED = "服务器拒绝访问，请检查服务权限"
+    fun rejection(code: Int) = if (code == 401) LOGIN_OR_SELF_HOSTED else ACCESS_DENIED
 
     data class Resolved(
         val version: Int = VERSION,
@@ -165,8 +167,7 @@ object ServiceConfigWire {
      * - custom：属于用户自己的服务，不拦截，由服务端决定是否要求令牌
      */
     fun loginBlockedMessage(config: Resolved?): String? {
-        if (config == null) return null
-        if (config.mode == MODE_OFFLINE) return LOGIN_OR_SELF_HOSTED
+        if (config == null || config.mode == MODE_OFFLINE) return SETUP_REQUIRED
         if (config.mode == MODE_OFFICIAL && config.voiceToken.isBlank()) return LOGIN_OR_SELF_HOSTED
         return null
     }

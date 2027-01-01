@@ -97,6 +97,16 @@ internal data class SceneEffect(
             val speed = p.n("speed",1f)
             val strength = p.n("strength",.2f,-3f,3f)
             val phase = p.n("phase",0f)
+            // Scroll sliders are signed square roots of texture widths per second.
+            // Water ripple controls instead encode a squared magnitude; direction is separate.
+            fun scrollRate(key: String): Float {
+                val v = p.n(key,0f,-2f,2f)
+                return v * kotlin.math.abs(v)
+            }
+            fun rippleRate(key: String, default: Float): Float {
+                val v = p.n(key,default,-4f,4f)
+                return v * v
+            }
             val color = p.v("color",1f,1f,1f)
             val amplitude = p.n("amount",.15f,-4f,4f)
             val center = p.v("center",.5f,.5f)
@@ -142,11 +152,11 @@ internal data class SceneEffect(
                         vec(rgb[0],rgb[1],rgb[2],if (extended) 1f else 0f))
                 }
                 "waterripple" -> SceneEffect(Kind.RIPPLE,mask(),
-                    vec(p.n("ripplestrength",.05f,-.25f,.25f),p.n("animationspeed",.12f),
+                    vec(p.n("ripplestrength",.05f,-.25f,.25f),rippleRate("animationspeed",.15f),
                         p.n("scale",1f,.02f,10f),p.n("ratio",1f,.05f,12f)),
-                    vec(p.n("scrolldirection",0f),p.n("scrollspeed",0f)),auxiliaryMap = mask(0,2))
+                    vec(p.n("scrolldirection",0f),rippleRate("scrollspeed",0f)),auxiliaryMap = mask(0,2))
                 "waterwaves" -> SceneEffect(Kind.WAVES,mask(),
-                    vec(strength,speed,p.n("scale",12f,-256f,256f),p.n("direction",0f)),vec(p.n("perspective",0f)))
+                    vec(strength,p.n("speed",5f),p.n("scale",200f,-1024f,1024f),p.n("direction",0f)),vec(p.n("perspective",0f)))
                 "waterflow" -> SceneEffect(Kind.FLOW,mask() ?: return null,
                     vec(strength,p.n("speed",.02f),p.n("phasescale",1f)),auxiliaryMap = mask(0,2))
                 "foliagesway","sway" -> SceneEffect(Kind.FOLIAGE,mask(),
@@ -160,7 +170,7 @@ internal data class SceneEffect(
                 }
                 "scroll" -> {
                     val repeat = p.v("repeat",1f,1f)
-                    SceneEffect(Kind.SCROLL,mask(),vec(p.n("speedx",0f),p.n("speedy",0f),repeat[0],repeat[1]))
+                    SceneEffect(Kind.SCROLL,mask(),vec(scrollRate("speedx"),scrollRate("speedy"),repeat[0],repeat[1]))
                 }
                 "cursorripple" -> SceneEffect(Kind.TOUCH,mask(1),
                     vec(values(2).n("ripplestrength",.2f),values(1).n("ripplespeed",.3f),p.n("ripplescale",.25f),values(1).n("rippledecay",1f)))
@@ -211,8 +221,8 @@ internal data class SceneEffect(
                 }
                 "tint" -> SceneEffect(Kind.TINT,mask(),vec(alpha,color[0],color[1],color[2]))
                 "opacity" -> SceneEffect(Kind.OPACITY,mask(),vec(alpha))
-                "swing" -> SceneEffect(Kind.SWING,mask(),vec(amplitude,speed,phase,p.n("center",.5f)))
-                "twirl" -> SceneEffect(Kind.TWIRL,mask(),vec(amplitude,speed,phase,p.n("size",.5f,.01f,4f)),
+                "swing" -> SceneEffect(Kind.SWING,mask(),vec(amplitude,speed,phase*6.2831855f,p.n("center",.5f)))
+                "twirl" -> SceneEffect(Kind.TWIRL,mask(),vec(amplitude,speed,phase*6.2831855f,p.n("size",.5f,.01f,4f)),
                     vec(center[0],center[1],p.n("ratio",1f,.01f,10f)))
                 else -> return null
             }

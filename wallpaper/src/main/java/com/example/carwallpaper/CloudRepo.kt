@@ -74,15 +74,15 @@ object CloudRepo {
         }.getOrNull()
     }
 
-    /** 未登录账号且未启用自建服务时，统一返回需要登录/自建服务的提示。 */
+    /** 公开目录可直接访问，受保护的目录和下载按实际响应提示。 */
     fun accessBlockedMessage(ctx: Context?): String? {
         val config = sharedConfig(ctx)
-        if (config == null || config.voiceToken.isBlank()) return ServiceConfigWire.LOGIN_OR_SELF_HOSTED
+        if (config == null) return ServiceConfigWire.SETUP_REQUIRED
         return if (config.contentBase.isBlank()) "请在桌面自建服务中启用内容资源" else null
     }
 
     private fun contentBase(ctx: Context?): String =
-        sharedConfig(ctx)?.takeIf { it.voiceToken.isNotBlank() }?.contentBase.orEmpty()
+        sharedConfig(ctx)?.contentBase.orEmpty()
     fun baseUrl(ctx: Context?): String {
         val root = contentBase(ctx)
         return if (root.isBlank()) "" else "$root/car/wallpapers"
@@ -122,7 +122,7 @@ object CloudRepo {
         }
         try {
             val code = conn.responseCode
-            if (code == 401 || code == 403) throw IllegalStateException(ServiceConfigWire.LOGIN_OR_SELF_HOSTED)
+            if (code == 401 || code == 403) throw IllegalStateException(ServiceConfigWire.rejection(code))
             if (code !in 200..299) {
                 throw IllegalStateException("HTTP $code")
             }
@@ -262,7 +262,7 @@ object CloudRepo {
         var success = false
         try {
             val code = conn.responseCode
-            if (code == 401 || code == 403) throw IllegalStateException(ServiceConfigWire.LOGIN_OR_SELF_HOSTED)
+            if (code == 401 || code == 403) throw IllegalStateException(ServiceConfigWire.rejection(code))
             if (code != HttpURLConnection.HTTP_OK) {
                 throw IllegalStateException("HTTP $code")
             }
@@ -316,6 +316,7 @@ object CloudRepo {
                 setRequestProperty("X-CarCloud-Token", it)
             }
         }
+        com.example.carshared.LocalServiceTls.configure(ctx, conn)
         return conn
     }
 

@@ -4,6 +4,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -26,6 +27,39 @@ def load_schema(name):
 
 
 class RelayAuthTests(unittest.TestCase):
+    def test_explicit_anonymous_mode_is_reversible(self):
+        async def scenario():
+            server, port = await self._start()
+            try:
+                token, _ = self.store.issue("demo")
+                with patch.dict(os.environ, CARCLOUD_REQUIRE_TOKEN="0"):
+                    with patch.object(relay, "APPID", ""):
+                        async with relay.serve(relay.handler, "127.0.0.1", 0) as socket:
+                            ws_port = socket.sockets[0].getsockname()[1]
+                            async with relay.connect(f"ws://127.0.0.1:{ws_port}/asr", proxy=None) as ws:
+                                msg = json.loads(await asyncio.wait_for(ws.recv(), 3))
+                                self.assertEqual(msg["code"], "unconfigured")
+                    for path in ("/auth/verify", "/voice/ping"):
+                        method = "GET" if path == "/auth/verify" else "POST"
+                        status, _, body = await self._call(port, path, method=method)
+                        self.assertEqual(status, 200)
+                        self.assertIs(json.loads(body)["auth_required"], False)
+                        self.assertNotIn("token", json.loads(body))
+                        self.assertEqual((await self._call(port, path, method=method, token="bogus"))[0], 401)
+                        self.assertEqual((await self._call(port, path, method=method, token=token))[0], 200)
+                    for path in ("/voice/understand", "/voice/tts"):
+                        status, _, _ = await self._call(port, path, {})
+                        self.assertNotEqual(status, 401)
+                    self.assertIs(relay._authenticate("")[0], token_store.ANONYMOUS)
+                    self.assertNotEqual((await self._call(port, "/auth/login", {}))[0], 200)
+                for value in ("", "1", "false", "unknown"):
+                    with patch.dict(os.environ, CARCLOUD_REQUIRE_TOKEN=value):
+                        self.assertEqual((await self._call(port, "/auth/verify", method="GET"))[0], 401)
+            finally:
+                server.close()
+                await server.wait_closed()
+        self._run(scenario())
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.store = token_store.TokenStore(os.path.join(self.tmp.name, "tokens.db"))

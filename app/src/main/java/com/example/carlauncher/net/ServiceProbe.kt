@@ -11,7 +11,36 @@ import java.net.URL
  */
 object ServiceProbe {
 
-    data class Item(val label: String, val ok: Boolean, val detail: String)
+    data class Item(val label: String, val ok: Boolean, val detail: String, val loginRequired: Boolean = false)
+
+    enum class Access { DIRECT, REQUIRED, DENIED, UNKNOWN, UNREACHABLE }
+
+    internal fun classify(code: Int, body: String): Access {
+        val json = runCatching { JSONObject(body) }.getOrNull()
+        val needsLogin = json?.optBoolean("auth_required") == true ||
+            json?.optString("error_code") == "login_required" || json?.optString("error") == "unauthorized"
+        return when {
+            code == 401 -> Access.REQUIRED
+            code == 403 -> if (needsLogin) Access.REQUIRED else Access.DENIED
+            code == -1 || code in 500..599 -> Access.UNREACHABLE
+            code !in 200..299 -> Access.UNKNOWN
+            needsLogin -> Access.REQUIRED
+            json?.optBoolean("ok") == true || json?.opt("auth_required") == false -> Access.DIRECT
+            else -> Access.UNKNOWN
+        }
+    }
+
+    /** Only query a user-selected server, without credentials, model requests or location searches.
+     * This controls presentation only. A service can protect individual resources separately. */
+    fun access(ctx: Context, base: String, voice: Boolean): Access {
+        if (base.isBlank()) return Access.UNKNOWN
+        if (voice) {
+            val ping = request(ctx, "$base/voice/ping", "POST", null)
+            if (ping.code != 404 && ping.code != 405) return classify(ping.code, ping.body)
+        }
+        val verify = request(ctx, "$base/auth/verify", "GET", null)
+        return classify(verify.code, verify.body)
+    }
 
     fun test(ctx: Context): List<Item> {
         val blocked = CloudAccess.blockedMessage(ctx)
@@ -33,7 +62,9 @@ object ServiceProbe {
             val url = "${services.voiceBase}/voice/ping"
             val res = request(ctx, url, "POST", token)
             val detail = if (res.ok) summarizePing(res.body) ?: res.detail else res.detail
-            out.add(Item("语音", res.ok && !res.hasServiceIssue, detail))
+            val required = token.isBlank() && classify(res.code, res.body) == Access.REQUIRED
+            out.add(Item("语音", res.ok && !res.hasServiceIssue && !required,
+                if (required) CloudAccess.LOGIN_OR_SELF_HOSTED else detail, required))
         }
 
         if (services.contentBase.isBlank()) {
@@ -41,19 +72,28 @@ object ServiceProbe {
         } else {
             val res = request(ctx, "${services.contentBase}/car/wallpapers/catalog.json", "GET", token)
             val ok = res.code in 200..299
-            out.add(Item("内容资源", ok, if (ok) "可达" else res.detail))
+            out.add(Item("内容资源", ok, if (ok) "可达" else res.detail, res.code == 401))
         }
 
         if (services.geoBase.isBlank()) {
             out.add(Item("地理查询", false, "未启用"))
         } else {
-            val res = request(ctx, "${services.geoBase}/geo?q=ping&n=1", "GET", token)
+            val res = request(ctx, "${services.geoBase}/geo", "GET", token)
             val ok = res.code in 200..299
-            out.add(Item("地理查询", ok, if (ok) "可达" else res.detail))
+            out.add(Item("地理查询", ok, if (ok) "可达" else res.detail, res.code == 401))
         }
 
         if (services.releaseBase.isBlank()) {
-            out.add(Item("更新与工具", false, "未启用"))
+            val tools = AppEndpoints.toolsBase(ctx)
+            if (tools.isNotBlank()) {
+                val url = "$tools/island.json"
+                val res = request(ctx, url, "GET", AppEndpoints.toolToken(ctx, url))
+                out.add(Item("云端工具", res.ok, when (res.code) {
+                    in 200..299 -> "灵动岛清单可达，桌面更新走 GitHub"
+                    404, 410 -> "未提供灵动岛，检查更新时可从 GitHub 获取"
+                    else -> res.detail
+                }, res.code == 401))
+            } else out.add(Item("更新与工具", true, "使用 GitHub，手动检查时联网"))
         } else {
             val manifest = AppEndpoints.updateManifestUrl(ctx)
             if (manifest.isBlank()) {
@@ -61,7 +101,7 @@ object ServiceProbe {
             } else {
                 val res = request(ctx, manifest, "GET", AppEndpoints.releaseToken(ctx, manifest))
                 val ok = res.code in 200..299
-                out.add(Item("更新与工具", ok, if (ok) "可达" else res.detail))
+                out.add(Item("更新与工具", ok, if (ok) "可达" else res.detail, res.code == 401))
             }
         }
         return out
@@ -93,9 +133,9 @@ object ServiceProbe {
             issues.add("$label：$message")
         }
         if (issues.isNotEmpty()) {
-            return "令牌通过，但" + issues.joinToString("；")
+            return "服务可达，" + issues.joinToString("；")
         }
-        return "可达，令牌通过，云端服务正常"
+        return "服务可达，云端服务正常"
     }
 
     private fun errorSummary(body: String): String {
@@ -129,7 +169,16 @@ object ServiceProbe {
             }
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val body = stream?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty()
+            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { reader ->
+                val buffer = CharArray(4096)
+                val result = StringBuilder()
+                while (result.length < 65536) {
+                    val count = reader.read(buffer)
+                    if (count < 0) break
+                    result.append(buffer, 0, count)
+                }
+                result.toString()
+            }.orEmpty()
             when {
                 code in 200..299 -> {
                     val obj = runCatching { JSONObject(body) }.getOrNull()
@@ -138,9 +187,9 @@ object ServiceProbe {
                         val st = services.optJSONObject(id)?.optString("state").orEmpty()
                         st.isNotBlank() && st != "ok" && st != "unknown"
                     }
-                    Reply(code, true, "可达，令牌通过", body, issue)
+                    Reply(code, true, if (token.isNullOrBlank()) "服务可达" else "可达，令牌通过", body, issue)
                 }
-                code == 401 || code == 403 -> Reply(code, false, CloudAccess.LOGIN_OR_SELF_HOSTED, body)
+                code == 401 || code == 403 -> Reply(code, false, com.example.carshared.ServiceConfigWire.rejection(code), body)
                 code == 404 && url.endsWith("/voice/ping") ->
                     Reply(code, true, "服务可达（服务端未提供 /voice/ping，无法校验令牌）", body)
                 code == 404 -> Reply(code, false, "返回 404（检查地址或服务端路径）", body)

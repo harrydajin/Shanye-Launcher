@@ -66,6 +66,8 @@ data class NavState(
     val amapStateAt: Long = 0L,
     val rawText: String = "",
     val updatedAt: Long = 0L,
+    /** 最近包含车速、限速、电子眼的 10001 帧；60021 巡航路名不能刷新这些读数。 */
+    val measurementAt: Long = 0L,
 )
 
 /**

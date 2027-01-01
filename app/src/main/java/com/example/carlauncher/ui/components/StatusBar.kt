@@ -418,7 +418,8 @@ fun StatusBar(
                         val result = withContext(Dispatchers.IO) {
                             SystemLiveWallpaper.stepSlideshow(ctx, previous)
                         }
-                        if (!result.changed) Toast.makeText(ctx, result.message, Toast.LENGTH_SHORT).show()
+                        if (result.changed) com.example.carlauncher.scene.SceneTips.manualSlide(previous)
+                        else Toast.makeText(ctx, result.message, Toast.LENGTH_SHORT).show()
                     }
                 }
                 Spacer(Modifier.width(6.dp))

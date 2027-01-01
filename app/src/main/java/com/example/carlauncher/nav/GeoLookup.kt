@@ -129,7 +129,7 @@ object GeoLookup {
         }
         val appCtx = com.example.carlauncher.net.AppEndpoints.appContext()
         if (appCtx != null && com.example.carlauncher.net.CloudAccess.blockedMessage(appCtx) != null) {
-            Log.w(TAG, "未登录账号，地理查询已停用")
+            Log.w(TAG, "未配置云端服务，地理查询已停用")
             return null
         }
         var conn: HttpURLConnection? = null
@@ -153,7 +153,11 @@ object GeoLookup {
             com.example.carlauncher.net.ServerTls.configure(null, conn)
             if (postData != null) conn.outputStream.use { it.write(postData) }
             val code = conn.responseCode
-            if (code != 200) {
+            if (code == 401 || code == 403) {
+                lastError = CloudServiceException(com.example.carshared.ServiceConfigWire.rejection(code),
+                    "geo", if (code == 401) "login_required" else "access_denied")
+                null
+            } else if (code != 200) {
                 val body = conn.errorStream?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty()
                 val obj = runCatching { JSONObject(body) }.getOrNull()
                 val message = obj?.optString("message").orEmpty().trim()

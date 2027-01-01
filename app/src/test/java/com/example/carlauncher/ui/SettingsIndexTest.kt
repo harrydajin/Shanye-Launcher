@@ -4,6 +4,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SettingsIndexTest {
+    @Test fun sceneSettingsAreReachable() {
+        val scene = SettingsIndex.find("蓝牙 联动").single()
+        assertTrue(scene in SettingsIndex.find(""))
+        assertEquals(4, scene.tab)
+        assertEquals(3, scene.sub)
+        assertTrue(SettingsIndex.find("驾驶信息").isEmpty())
+        assertEquals(1, SettingsIndex.find("导航卡片").first().sub)
+    }
+
     @Test fun commonShortcutsAndSearchTargets() {
         assertEquals(8, SettingsIndex.find("").size)
         assertTrue(SettingsIndex.find("   语音   识别 ").any { it.tab == 4 && it.sub == 1 })

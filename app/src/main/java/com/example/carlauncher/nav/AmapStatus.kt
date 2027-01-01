@@ -54,6 +54,9 @@ object AmapStatus {
     private const val TYPE_DRIVE_WAY = 13012
 
     private const val TAG = "NavListener"
+    private val laneFrames = AmapLaneFrames()
+
+    internal fun discardEarlyLanes() = laneFrames.reset()
 
     // 高德广播是外部输入：对距离、倒计时、信号灯数、灯态做范围校验，异常值直接忽略
     private const val MAX_ROUTE_REMAIN_DIS_M = 5_000_000
@@ -214,6 +217,7 @@ object AmapStatus {
         val now = System.currentTimeMillis()
         val useAmap = defaultNav == NavApp.AMAP_AUTO && amapPkg.isNotBlank()
         if (!useAmap) {
+            discardEarlyLanes()
             submittedAt = 0L
             pendingEnd = null
             // 默认导航已不是高德：清掉高德来源的导航态，避免旧导航信息残留
@@ -271,6 +275,7 @@ object AmapStatus {
 
     @Synchronized
     internal fun routeSubmitted() {
+        discardEarlyLanes()
         pendingEnd = null
         submittedAt = System.currentTimeMillis()
         scheduleSoon(400L)
@@ -294,6 +299,7 @@ object AmapStatus {
         if (ending()) return NavEnd.SENT
         val request = AmapEndCheck(SystemClock.elapsedRealtime())
         return try {
+            discardEarlyLanes()
             pendingEnd = request
             ctx.applicationContext.sendBroadcast(Intent(ACTION_RECV).apply {
                 setClassName(amapPkg, amapReceiver)
@@ -355,6 +361,7 @@ object AmapStatus {
         val idle = NavState(updatedAt = System.currentTimeMillis())
         if (!NavStateRepo.state.compareAndSet(current, idle)) return
         pendingEnd = null
+        discardEarlyLanes()
         TrafficRepo.clearData()
         com.example.carlauncher.plugin.IslandBridge.syncNow(app)
         ui.post {
@@ -395,10 +402,14 @@ object AmapStatus {
             }
             TYPE_NAVI_INFO -> onNaviInfo(b, now, check, received)
             TYPE_STATE -> onAmapState(stateCode, now, check != null)
-            TYPE_CRUISE_ROAD -> onCruiseRoad(b, now)
-            TYPE_TRAFFIC_LIGHT -> onTrafficLight(b, now)
+            TYPE_CRUISE_ROAD -> onCruiseRoad(b, now, received)
+            TYPE_TRAFFIC_LIGHT -> {
+                // 倒计时从收到广播起算，不能把队列里等待的时间再加回去。
+                val age = SystemClock.elapsedRealtime() - received
+                if (age in 0L..TrafficTtl.LIGHT_MS) onTrafficLight(b, now - age)
+            }
             TYPE_TMC_SEGMENT -> onTmcSegment(b, now)
-            TYPE_DRIVE_WAY -> onDriveWay(b, now)
+            TYPE_DRIVE_WAY -> onDriveWay(b, now, received)
             else -> Unit
         }
     }
@@ -437,7 +448,9 @@ object AmapStatus {
             .takeIf { it in 0..MAX_ROUTE_REMAIN_DIS_M } ?: -1
         val routeAllSec = bundleInt(b, "ROUTE_ALL_TIME", -1)
             .takeIf { it in 0..MAX_ROUTE_REMAIN_TIME_S } ?: -1
-        val roundabout = bundleInt(b, "ROUNG_ABOUT_NUM", -1).takeIf { it in 1..20 } ?: -1
+        val roundabout = AmapStatusRules.roundaboutExit(
+            bundleInt(b, "ROUNG_ABOUT_NUM", -1), bundleInt(b, "ROUND_ABOUT_NUM", -1)
+        )
         val limitedSpeed = bundleInt(b, "LIMITED_SPEED", -1)
             .takeIf { it in MIN_SPEED_LIMIT_KPH..MAX_SPEED_KPH } ?: -1
         val curSpeed = bundleInt(b, "CUR_SPEED", -1)
@@ -481,9 +494,10 @@ object AmapStatus {
                 cameraSpeed = cameraSpeed,
                 cameraType = cameraType,
                 lastFrameAt = now,
+                measurementAt = now,
                 rawText = "10001"
             )
-            NavStateRepo.update(AmapStatusRules.prune(cruising, now))
+            publishRoad(prev, cruising, now, received)
             return
         }
 
@@ -500,18 +514,19 @@ object AmapStatus {
         } else {
             prev.minutes
         }
+        val turnIcon = AmapStatusRules.turnIcon(prev, icon, next, dest)
         val navigating = NavState(
             active = true,
             cruising = false,
             minutes = mins,
             distanceKm = if (disM >= 0) fmtKm(disM) else prev.distanceKm,
             distanceMeters = disM,
-            turnIcon = if (icon > 0) icon else prev.turnIcon,
+            turnIcon = turnIcon,
             turnDistanceM = turnDis,
             turnRoad = next,
             nextNextRoad = nextNext,
             nextNextTurnIcon = nextNextIcon,
-            roundaboutNum = if (icon == 10) roundabout else -1,
+            roundaboutNum = AmapStatusRules.exitForTurn(prev, turnIcon, roundabout, next, turnDis, dest),
             routeRemainMeters = disM,
             routeRemainSeconds = sec,
             routeAllMeters = routeAllM,
@@ -527,11 +542,12 @@ object AmapStatus {
             lanesAt = prev.lanesAt,
             lanesRoad = prev.lanesRoad,
             lastFrameAt = now,
+            measurementAt = now,
             amapState = prev.amapState,
             amapStateAt = prev.amapStateAt,
             rawText = "10001",
         )
-        NavStateRepo.update(AmapStatusRules.prune(navigating, now))
+        publishRoad(prev, navigating, now, received)
         AmapRoutePreview.pending?.let { request ->
             ui.post {
                 if (AmapRoutePreview.pending === request && NavStateRepo.state.value.active) {
@@ -554,7 +570,7 @@ object AmapStatus {
     }
 
     /** 60021 巡航路名：高德巡航时即使没有 10001 转向帧，也能展示巡航态与道路名。 */
-    private fun onCruiseRoad(b: Bundle, now: Long) {
+    private fun onCruiseRoad(b: Bundle, now: Long, received: Long) {
         val road = bundleString(b, "curRoadName").ifBlank { bundleString(b, "CUR_ROAD_NAME") }.take(120)
         if (road.isBlank()) return
         val prev = NavStateRepo.state.value
@@ -562,17 +578,13 @@ object AmapStatus {
             // 导航中 60021 可能只是后台巡航路名，不覆盖当前引导；仅保留旧值
             return
         }
-        NavStateRepo.update(
-            AmapStatusRules.prune(
-                prev.copy(
-                    cruising = true,
-                    road = road,
-                    lastFrameAt = now,
-                    rawText = "10001"
-                ),
-                now
-            )
-        )
+        val cruise = prev.copy(cruising = true, road = road, lastFrameAt = now, rawText = "10001")
+        publishRoad(prev, cruise, now, received)
+    }
+
+    private fun publishRoad(prev: NavState, next: NavState, now: Long, received: Long) {
+        val merged = laneFrames.onRoad(prev, next, received)
+        NavStateRepo.update(AmapStatusRules.prune(merged, now))
     }
 
     private fun onTrafficLight(b: Bundle, now: Long) {
@@ -612,7 +624,7 @@ object AmapStatus {
         if (snap.active) TrafficRepo.updateRoad(snap) else TrafficRepo.clearRoad()
     }
 
-    private fun onDriveWay(b: Bundle, now: Long) {
+    private fun onDriveWay(b: Bundle, now: Long, received: Long) {
         val raw = bundleString(b, "EXTRA_DRIVE_WAY")
         if (raw.isBlank()) return
         if (raw.length > LaneParsers.MAX_JSON_CHARS) {
@@ -621,25 +633,11 @@ object AmapStatus {
         }
         val parsed = LaneParsers.parseDriveWay(raw) ?: return
         val prev = NavStateRepo.state.value
-        if (parsed.isEmpty()) {
-            if (prev.lanes.isNotEmpty()) {
-                NavStateRepo.update(prev.copy(lanes = emptyList(), lanesAt = 0L, lanesRoad = ""))
-            }
-            return
+        val next = laneFrames.onLanes(prev, parsed, received, now)
+        if (next !== prev) {
+            val updated = AmapStatusRules.prune(next, now).copy(updatedAt = now)
+            NavStateRepo.state.compareAndSet(prev, updated)
         }
-        // 车道在导航与巡航都展示；若 10001/60021 还没到，先等下一帧
-        if (!prev.active && !prev.cruising) return
-        // 高德实车 13012 约 2~3 帧/分钟：记录所属引导段，之后 5 分钟内同段保活，
-        // 换 NEXT_ROAD_NAME 时由 AmapStatusRules.prune 立即清空。
-        var next = prev.copy(
-            lanes = parsed.take(AmapStatusRules.MAX_LANES),
-            lanesAt = now,
-            lanesRoad = if (prev.active) prev.turnRoad else ""
-        )
-        if (prev.active && next.lanesRoad.isBlank() && prev.road.isNotBlank()) {
-            next = next.copy(lanesRoad = prev.road)
-        }
-        NavStateRepo.update(AmapStatusRules.prune(next, now))
     }
 
     private fun bundleInt(b: Bundle, key: String, fallback: Int): Int {

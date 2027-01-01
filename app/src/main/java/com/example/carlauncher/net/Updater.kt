@@ -19,12 +19,8 @@ import java.security.MessageDigest
 /**
  * 在线更新。
  *
- * 服务端只有一个静态目录（`/car/`），里面两样东西：
- *   - `version.json`：版本清单，车机只认它；
- *   - `app.apk`：安装包本体。
- *
- * 判断"要不要更新"用 versionCode，不用 versionName —— 名字是人看的，
- * 可以随便改成 1.0.0 / 2.0.0，真正决定覆盖安装顺序的是 code。
+ * 自建源以 versionCode 为准。没有配置发布源时，只在用户点按后匿名取社区版校验清单。
+ * GitHub 先按三段数字版本提示，下载后核对归档 versionName、递增 versionCode 及签名。
  *
  * 装的时候优先走 root 静默装（这台车机有 su），装完由 `LauncherGuardService`
  * 兜底把桌面拉回来；没有 root 才退到系统的安装器界面。
@@ -44,12 +40,13 @@ object Updater {
         val sha256: String = "",
         val note: String = "",
         val publishedAt: String = "",
+        val source: String = "",
     )
 
     data class UiState(
         val busy: Boolean = false,
         val progress: Int = -1,
-        val text: String = "点一下检查服务器上有没有新版本",
+        val text: String = "点一下检查是否有新版本",
         val remote: Info? = null,
         val checked: Boolean = false,
         val hasUpdate: Boolean = false,
@@ -67,23 +64,32 @@ object Updater {
         ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "—"
     }.getOrDefault("—")
 
-    /** 拉一次 version.json，只比版本号，不下载 */
-    suspend fun check(ctx: Context) {
+    suspend fun check(ctx: Context, catalog: Lazy<Result<String>>? = null) {
         if (state.value.busy) return
-        CloudAccess.blockedMessage(ctx)?.let { msg ->
-            state.value = UiState(busy = false, text = msg, checked = true)
+        try {
+            checkNow(ctx, catalog)
+        } finally {
+            if (state.value.busy) state.value = UiState()
+        }
+    }
+
+    private suspend fun checkNow(ctx: Context, catalog: Lazy<Result<String>>?) {
+        val source = AppEndpoints.updateManifestUrl(ctx)
+        val github = source.isBlank()
+        if (!github) CloudAccess.blockedMessage(ctx)?.let { msg ->
+            state.value = UiState(text = msg, checked = true)
             return
         }
-        if (!AppEndpoints.updateEnabled(ctx)) {
-            state.value = UiState(
-                busy = false,
-                text = "未配置更新源：当前为仅本地模式，或自建服务未填写更新与工具地址",
-                checked = true,
-            )
-            return
+        state.value = UiState(busy = true, text = if (github) "正在检查 GitHub 稳定版…" else "正在连接更新源…")
+        val result = withContext(Dispatchers.IO) {
+            runCatching {
+                if (github) {
+                    val apk = CommunityReleases.select(catalog?.value?.getOrThrow() ?: CommunityReleases.fetch(), "app", emptyList())
+                    Info(versionName = apk.versionName, url = apk.url, sha256 = apk.sha256)
+                } else fetchManifest(ctx).copy(source = source)
+            }
         }
-        state.value = state.value.copy(busy = true, text = "正在连接服务器…", progress = -1)
-        val result = withContext(Dispatchers.IO) { runCatching { fetchManifest(ctx) } }
+        if (source != AppEndpoints.updateManifestUrl(ctx)) return
         val info = result.getOrNull()
         val local = localVersionCode(ctx)
 
@@ -92,6 +98,7 @@ object Updater {
             state.value = UiState(
                 busy = false,
                 text = when {
+                    github -> CommunityReleases.errorMessage(result.exceptionOrNull())
                     reason == CloudAccess.LOGIN_OR_SELF_HOSTED -> reason
                     reason.startsWith("HTTP ") -> "更新源返回 $reason，检查更新地址或服务端配置"
                     else -> "连不上更新源，检查一下网络与更新地址"
@@ -101,13 +108,13 @@ object Updater {
             return
         }
 
-        val newer = info.versionCode > local
+        val name = localVersionName(ctx)
+        val newer = if (github) CommunityReleases.newer(info.versionName, name) else info.versionCode > local
         state.value = UiState(
-            busy = false,
-            text = if (newer) {
-                "发现 ${info.versionName}（${info.versionCode}），本机 $local"
-            } else {
-                "已是最新：${localVersionName(ctx)}（$local）"
+            text = when {
+                newer -> "发现 ${info.versionName}，本机 $name"
+                github -> "GitHub 稳定版 ${info.versionName} · 本机 $name，无可用更新"
+                else -> "已是最新版本 $name"
             },
             remote = info,
             checked = true,
@@ -117,40 +124,45 @@ object Updater {
 
     /** 下载 + 安装。装完进程会被系统杀掉，由守护进程把桌面拉回来 */
     suspend fun downloadAndInstall(ctx: Context) {
-        if (!AppEndpoints.updateEnabled(ctx)) {
-            state.value = UiState(
-                busy = false,
-                text = CloudAccess.blockedMessage(ctx)
-                    ?: "未配置更新源：当前为仅本地模式，或自建服务未填写更新与工具地址",
-                checked = true,
-            )
-            return
-        }
-        CloudAccess.blockedMessage(ctx)?.let { msg ->
-            state.value = UiState(busy = false, text = msg, checked = true)
-            return
-        }
         val info = state.value.remote ?: return
-        if (state.value.busy) return
+        if (state.value.busy || !state.value.hasUpdate) return
+        if (!InstallAccess.ready(ctx)) return
+        if (info.source != AppEndpoints.updateManifestUrl(ctx)) {
+            state.value = UiState(text = "更新源已切换，请重新检查")
+            return
+        }
+        if (info.source.isNotBlank()) CloudAccess.blockedMessage(ctx)?.let {
+            state.value = UiState(text = it, checked = true)
+            return
+        }
+        try {
+            installChecked(ctx, info)
+        } finally {
+            if (state.value.busy) state.value = state.value.copy(busy = false, progress = -1,
+                text = "请在系统中确认安装，如已取消可重新下载")
+        }
+    }
+
+    private suspend fun installChecked(ctx: Context, info: Info) {
         state.value = state.value.copy(busy = true, progress = 0, text = "开始下载…")
 
         val apk = File(ctx.cacheDir, APK_NAME)
         val ok = withContext(Dispatchers.IO) {
             runCatching { download(ctx, info, apk) }.getOrElse {
-                Log.w(TAG, "下载失败: $it")
+                Log.w(TAG, "下载失败 ${it.javaClass.simpleName}")
                 false
             }
         }
 
         if (!ok) {
             apk.delete()
-            state.value = state.value.copy(busy = false, progress = -1, text = "下载失败，稍后再试")
+            state.value = UiState(checked = true, text = "下载失败，请重新检查更新或使用 U 盘安装")
             return
         }
 
         // 强制校验：清单没有合法摘要时拒绝安装，不能把"没提供 sha256"当成"跳过校验"
         val expected = info.sha256.trim()
-        val digest = withContext(Dispatchers.IO) { sha256(apk) }
+        val digest = withContext(Dispatchers.IO) { runCatching { sha256(apk) }.getOrNull() }
         if (!expected.matches(Regex("^[0-9a-fA-F]{64}$"))) {
             apk.delete()
             state.value = state.value.copy(
@@ -162,13 +174,13 @@ object Updater {
         if (!digest.equals(expected, ignoreCase = true)) {
             Log.w(TAG, "SHA-256 不匹配：size=${apk.length()} actual=$digest expected=$expected")
             apk.delete()
-            state.value = state.value.copy(busy = false, progress = -1, text = "包校验不通过，已丢弃")
+            state.value = UiState(checked = true, text = "包校验不通过，已丢弃，请重新检查")
             return
         }
 
         // 摘要对上了还不够：再核对包名、版本号和签名证书是否与本机一致
         val verifyError = withContext(Dispatchers.IO) {
-            ApkVerify.verifyUpdateApk(ctx, apk, info.versionCode)
+            ApkVerify.verifyUpdateApk(ctx, apk, info.versionCode, info.versionName.takeIf { info.source.isBlank() })
         }
         if (verifyError != null) {
             apk.delete()
@@ -180,6 +192,11 @@ object Updater {
             return
         }
 
+        if (info.source != AppEndpoints.updateManifestUrl(ctx)) {
+            apk.delete()
+            state.value = UiState(text = "更新源已切换，请重新检查")
+            return
+        }
         state.value = state.value.copy(progress = 100, text = "正在安装，桌面会自动重启…")
         val installed = withContext(Dispatchers.IO) { install(ctx, apk) }
         if (!installed) {
@@ -244,7 +261,8 @@ object Updater {
 
     private fun download(ctx: Context, info: Info, out: File): Boolean {
         out.parentFile?.mkdirs()
-        val conn = (URL(info.url).openConnection() as HttpURLConnection).apply {
+        val conn = if (info.source.isBlank()) CommunityReleases.open(info.url)
+        else (URL(info.url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000
             readTimeout = 30_000
             instanceFollowRedirects = false
@@ -252,8 +270,9 @@ object Updater {
                 setRequestProperty("X-CarCloud-Token", it)
             }
         }
-        ServerTls.configure(ctx, conn)
+        if (info.source.isNotBlank()) ServerTls.configure(ctx, conn)
         try {
+            if (conn.responseCode != HttpURLConnection.HTTP_OK) return false
             val total = conn.contentLengthLong
             val limit = 512L * 1024 * 1024
             if (total > limit || info.size > limit || (total > 0 && info.size > 0 && total != info.size)) return false
@@ -310,7 +329,7 @@ object Updater {
             val component = android.content.ComponentName(ctx, com.example.carlauncher.MainActivity::class.java)
                 .flattenToString()
             val out = RootShell.exec(
-                "nohup sh -c 'pm install -r -d $TMP_APK; sleep 2; am start -n " +
+                "nohup sh -c 'pm install -r $TMP_APK; sleep 2; am start -n " +
                     "$component; sleep 1; input keyevent 3' " +
                     ">/dev/null 2>&1 &",
                 20,

@@ -13,6 +13,7 @@ import android.os.Looper
 import android.util.Base64
 import android.util.Log
 import com.example.carlauncher.util.VirtualPane
+import com.example.carlauncher.voice.VoiceBridge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -187,6 +188,7 @@ object CardPlugins {
     private var registered = false
     private val handler = Handler(Looper.getMainLooper())
     private var saveScheduled = false
+    private var voiceBootConfirmed = false
 
     fun init(ctx: Context) {
         if (registered) return
@@ -240,6 +242,20 @@ object CardPlugins {
         }
 
         handler.postDelayed({ queryAll(app) }, 1_200)
+        // 与灵动岛的 2.4s / 8s 错开。部分车机在开机切换音源时会丢掉第一次请求。
+        // 语音有独立开关，不增加第二个插件开关。即便尚无插件缓存也能启动。
+        fun checkVoice(attempt: Int) {
+            val delay = com.example.carlauncher.voice.VoiceStartPolicy.bootCheckDelay(
+                Build.VERSION.SDK_INT, android.os.SystemClock.elapsedRealtime(), attempt, voiceBootConfirmed
+            ) ?: return
+            handler.postDelayed({
+                if (!voiceBootConfirmed) {
+                    VoiceBridge.tryBootEntry(app) { pkg, activity -> startBootEntry(app, pkg, activity) }
+                    checkVoice(attempt + 1)
+                }
+            }, delay)
+        }
+        checkVoice(0)
         // 等首轮清单/缓存就绪后，按插件管理页的「开机自启」配置唤醒支持自启的插件
         handler.postDelayed({ startAutostart(app) }, 2_400)
         // 开机阶段系统仍在派发 BOOT_COMPLETED，广播可能撞上开机洪峰被延迟丢弃；开机两分钟内补发一次
@@ -320,6 +336,11 @@ object CardPlugins {
             // 包已经不在了：把残留的卡和数据一起清掉
             drop(pkg)
             return
+        }
+        if (!voiceBootConfirmed && pkg == VoiceBridge.VOICE_PKG &&
+            i.getBooleanExtra("wake_service_alive", false)) {
+            voiceBootConfirmed = true
+            Log.i(TAG, "语音服务已应答，停止开机补启")
         }
         when (op) {
             PluginProtocol.OP_REGISTER -> {
@@ -764,6 +785,13 @@ object CardPlugins {
         Log.i(TAG, "等待启动气泡：$pkg fresh=$fresh")
     }
 
+    private fun startBootEntry(ctx: Context, pkg: String, activity: String) {
+        val intent = Intent().setClassName(pkg, activity)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION or
+                Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
+        ctx.startActivity(intent)
+    }
+
     /** 开机/桌面恢复时唤醒所有已启用且开启自启的插件 */
     fun startAutostart(ctx: Context, staleOnly: Boolean = false) {
         val targets = packs.values.filter {
@@ -790,10 +818,7 @@ object CardPlugins {
             // 灵动岛服务启动时会立即上报一次状态，35 秒内还有心跳续期；数据新鲜说明进程已经活着，不再多拉起一次透明界面
             if (p.bootActivity.isNotBlank() && !isPluginFresh(p.pkg)) {
                 runCatching {
-                    val ai = Intent()
-                        .setClassName(p.pkg, p.bootActivity)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
-                    ctx.startActivity(ai)
+                    startBootEntry(ctx, p.pkg, p.bootActivity)
                 }.onFailure { Log.w(TAG, "自启代理界面拉不起：${p.pkg}", it) }
             }
         }
@@ -854,6 +879,12 @@ object CardPlugins {
     /** 点了状态栏那枚图标：交给插件自己决定（语音是打开自己的界面） */
     fun clickStatus(ctx: Context, pkg: String) {
         runCatching {
+            // 顶栏点击来自可见桌面，直接打开设置，避免系统拦截后台广播拉起界面。
+            if (pkg == VoiceBridge.VOICE_PKG) {
+                ctx.startActivity(Intent().setClassName(pkg, "$pkg.VoiceActivity")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                return
+            }
             ctx.sendBroadcast(
                 Intent(PluginProtocol.ACTION_CLICK)
                     .setPackage(pkg)
@@ -870,6 +901,10 @@ object CardPlugins {
     /** 用户点了卡片：告诉插件，具体做什么由插件自己决定（v2 可附带按钮 action 与深链 uri） */
     fun click(ctx: Context, key: String, action: String? = null, uri: String? = null) {
         val (pkg, id) = PluginProtocol.parseKey(key) ?: return
+        if (pkg == VoiceBridge.VOICE_PKG && id == "status") {
+            openInPlugin(ctx, key)
+            return
+        }
         if (pkg == TrafficPlugin.PKG) {
             TrafficPlugin.openCard(ctx, id)
             return

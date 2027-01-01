@@ -182,9 +182,12 @@ object AppEndpoints {
 
     fun updateEnabled(ctx: Context? = appCtx): Boolean = carBase(ctx).isNotBlank()
 
-    fun toolsBase(ctx: Context? = appCtx): String {
-        val car = carBase(ctx)
-        return if (car.isBlank()) "" else "$car/tools"
+    fun toolsBase(ctx: Context? = appCtx): String = ServiceConfigRules.toolsBase(resolvedServices(ctx))
+
+    @Synchronized
+    fun toolToken(ctx: Context, target: String): String {
+        if (!ServiceConfigRules.toolTokenAllowed(toolsBase(ctx), target)) return ""
+        return accountToken(ctx)
     }
 
     fun wallpapersBase(ctx: Context? = appCtx): String {

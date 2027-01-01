@@ -9,7 +9,7 @@
       {"t":"p","text":"..."}  中间结果（整句累计文本，可直接显示）
       {"t":"f","text":"..."}  最终结果
       {"t":"e","code":x,"msg":"..."}  出错
-- 所有语音、内容和地理查询请求都需要授权，未建账号时也不提供匿名访问。
+- 默认要求登录认证。仅在 CARCLOUD_REQUIRE_TOKEN=0 时允许业务接口免登录。
 - 报文/动态修正拼装全在服务端做，APK 换模型不用改。
 
 启动与自建部署见 README.md。
@@ -574,8 +574,8 @@ def _ws_client_ip(ws):
 
 
 def _auth_required() -> bool:
-    # 空数据库也必须鉴权，不提供匿名降级。
-    return True
+    # An absent, empty or unrecognised value must never open an existing deployment.
+    return os.environ.get("CARCLOUD_REQUIRE_TOKEN", "1").strip() != "0"
 
 
 def _apply_token_defaults(principal):
@@ -595,6 +595,8 @@ def _apply_token_defaults(principal):
 def _authenticate(supplied: str, client_ip: str = ""):
     supplied = (supplied or "").strip()
     if not supplied:
+        if not _auth_required():
+            return token_store.ANONYMOUS, ""
         return None, "missing"
     if CLIENT_AUTH_TOKEN and hmac.compare_digest(
         supplied.encode("utf-8"), CLIENT_AUTH_TOKEN.encode("utf-8")
@@ -1379,13 +1381,16 @@ async def understand_handler(reader, writer):
                 status, result = 401, {"error": "unauthorized", "reason": auth_reason}
             elif is_verify:
                 # Caddy forward_auth 用：任何账号令牌（含旧共享令牌）通过即放行 /geo 与 /car/*。
-                result = {"ok": True, "auth_required": _auth_required(), "token": _account_info(principal)}
+                result = {"ok": True, "auth_required": _auth_required()}
+                if principal is not token_store.ANONYMOUS:
+                    result["token"] = _account_info(principal)
                 status = 200
             elif path_only == "/voice/ping":
                 # 设置页与账号页验证用：不触发上游 AI/TTS，仅校验鉴权可用与 HTTP 链路；
                 # services 汇总最近一次实际调用的凭据/额度状态，供客户端直接展示。
                 result = {"ok": True, "auth_required": _auth_required()}
-                result["token"] = _account_info(principal)
+                if principal is not token_store.ANONYMOUS:
+                    result["token"] = _account_info(principal)
                 if not principal.legacy and TOKEN_STORE is not None:
                     result["usage"] = TOKEN_STORE.usage(principal)
                 result["services"] = _services_snapshot()
@@ -1590,7 +1595,7 @@ async def main():
     - 8899: WSS 直连（自签证书）
     - 8898: 明文 WS，给反向代理的 /asr 路由转发用（建议公网只暴露 HTTPS 443）
     """
-    if TOKEN_STORE is None and not CLIENT_AUTH_TOKEN:
+    if _auth_required() and TOKEN_STORE is None and not CLIENT_AUTH_TOKEN:
         raise RuntimeError("请先配置 CARCLOUD_TOKEN_DB 或 CARCLOUD_CLIENT_TOKEN")
     if ENABLE_TLS:
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

@@ -168,8 +168,15 @@ data class IslandNav(
     val cameraType: Int = -1,
     /** 高德 13011 前方路况顺序分段，供导航台画路况条 */
     val trafficSegments: List<IslandTrafficSegment> = emptyList(),
-    val ending: Boolean = false
+    val ending: Boolean = false,
+    /** Wall time of the actual navigation measurement, absent from older launchers. */
+    val measurementAt: Long = 0L,
+    val quietLyricsSince: Long = 0L
 )
+
+/** The trip mask only changes presentation. The stored preference always belongs to the user. */
+internal fun IslandNav.showLyrics(enabled: Boolean, editedAt: Long): Boolean =
+    enabled && (!active || quietLyricsSince <= 0L || editedAt >= quietLyricsSince)
 
 data class IslandPluginButton(
     val id: String,
@@ -232,8 +239,15 @@ data class IslandCar(
     val socPct: Float? = null,
     val coolantC: Int? = null,
     val voltageV: Float? = null,
-    val validUntilMs: Long = 0L
-)
+    val validUntilMs: Long = 0L,
+    /** OBD speed expires independently, on elapsedRealtime. */
+    val speedUntilMs: Long = 0L
+) {
+    fun freshSpeed(elapsedMs: Long): Float? {
+        val until = speedUntilMs.takeIf { it > 0L } ?: validUntilMs
+        return speedKph?.takeIf { connected && (until == 0L || elapsedMs < until) }
+    }
+}
 
 data class IslandState(
     val night: Boolean = false,
@@ -500,6 +514,8 @@ object IslandJson {
                 nav = IslandNav(
                     active = n.optBoolean("active", false),
                     ending = n.optBoolean("ending", false),
+                    measurementAt = n.optLong("measurementAt", 0L),
+                    quietLyricsSince = n.optLong("quietLyricsSince", 0L),
                     cruising = n.optBoolean("cruising", false),
                     destination = n.optString("destination").take(IslandWireLimits.MAX_MEDIUM_TEXT),
                     turnIcon = n.optInt("turnIcon", 0).coerceIn(0, 99),
@@ -584,6 +600,7 @@ object IslandJson {
                 ),
                 car = IslandCar(
                     validUntilMs = car?.optLong("validUntilMs", 0L) ?: 0L,
+                    speedUntilMs = car?.optLong("speedUntilMs", 0L) ?: 0L,
                     connected = car?.optBoolean("connected", false) ?: false,
                     driving = car?.optBoolean("driving", false) ?: false,
                     speedKph = car?.let { optFloatOrNull(it, "speedKph") }?.coerceIn(0f, 300f),

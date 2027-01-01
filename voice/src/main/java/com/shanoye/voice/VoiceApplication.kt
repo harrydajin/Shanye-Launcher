@@ -6,6 +6,7 @@ import android.app.Application
 class VoiceApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        VoiceNative.detect(this)
         ModelDownloader.installBundled(this)
     }
 }

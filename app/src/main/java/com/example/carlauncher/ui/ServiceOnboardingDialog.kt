@@ -27,7 +27,7 @@ import com.example.carlauncher.theme.cardStroke
 import com.example.carlauncher.theme.themeShapes
 import com.example.carlauncher.ui.anim.PressableBox
 
-/** 从首次引导或其它入口跳转到「设置 → 账号」。 */
+/** 从首次引导或其它入口跳转到「设置 → 云端服务」。 */
 object ServiceAccessNav {
     var request by mutableIntStateOf(0)
         private set
@@ -81,7 +81,7 @@ fun ServiceOnboardingDialog(
                 Spacer(Modifier.height(12.dp))
                 OnboardingLine("桌面、灵动岛和本地壁纸可直接使用。安装山野语音后，离线唤醒和中文听写会自动就绪。")
                 Spacer(Modifier.height(8.dp))
-                OnboardingLine("需要在线识别、AI 对话或云端资源时，请先部署自己的服务，再到设置中的「账号」填写 HTTPS 地址并登录。")
+                OnboardingLine("需要在线识别、AI 对话或云端资源时，在「设置 → 云端服务」填写 HTTPS 地址。仅在服务器要求时登录。")
                 Spacer(Modifier.height(18.dp))
                 Row(
                     Modifier.fillMaxWidth(),

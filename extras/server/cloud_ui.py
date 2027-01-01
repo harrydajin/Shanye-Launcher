@@ -1,7 +1,9 @@
 """Local graphical frontend. No background server, browser storage or secret logs."""
 from __future__ import annotations
 
+import os
 import queue
+import re
 import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
@@ -41,8 +43,12 @@ class Wizard:
         window.protocol("WM_DELETE_WINDOW", self.close)
         self.panel = frame(window)
         self.panel.pack(fill="both", expand=True)
-        fields = cloud.KEYS + cloud.EXTRAS + ("domain", "login", "key", "port")
+        fields = cloud.KEYS + cloud.EXTRAS + ("domain", "login", "key", "port", "username", "password", "confirm")
         self.fields = {key: tk.StringVar(window) for key in fields}
+        self.fields["username"].set("driver")
+        for field, suffix in (("domain", "DOMAIN"), ("login", "TARGET"), ("key", "IDENTITY")):
+            self.fields[field].set(os.environ.pop("SHANOYE_BUILDER_" + suffix, ""))
+        self.require_login = tk.BooleanVar(window, value=True)
         self.advanced = False
         self.busy = False
         self.events = queue.Queue()
@@ -85,7 +91,7 @@ class Wizard:
         self.bar = ttk.Progressbar(body, mode="indeterminate", length=180)
         self.body = frame(body)
         self.body.pack(fill="both", expand=True)
-        (self.connect_page, self.key_page, self.review_page, self.result_page)[step]()
+        (self.connect_page, self.key_page, self.review_page, self.result_page, self.accounts_page)[step]()
 
     def header(self, title, desc):
         label(self.body, title, 25, WHITE, True).pack(fill="x", pady=(3, 4))
@@ -133,6 +139,7 @@ class Wizard:
         self.field(box, "key", "密钥文件（可选）", choose=True)
         label(box, "首次连接请先在终端确认 SSH 指纹。此处只选文件，不上传 SSH 私钥。", 12, MUTE).pack(anchor="w")
         self.action("只检查 HTTPS", self.check)
+        self.action("管理车机账号", self.accounts)
         self.action("检查服务器并继续", self.preflight, True)
 
     def key_page(self):
@@ -170,7 +177,8 @@ class Wizard:
         self.show(1)
 
     def values(self):
-        return {k: self.fields[k].get().strip() for k in ("domain",) + cloud.KEYS + cloud.EXTRAS}
+        return dict({k: self.fields[k].get().strip() for k in ("domain",) + cloud.KEYS + cloud.EXTRAS},
+                    require_login=self.require_login.get())
 
     def connection(self):
         return {k: self.fields[k].get().strip() for k in ("login", "port", "key")}
@@ -181,7 +189,12 @@ class Wizard:
         self.task("正在验证 SSH、服务器环境、DNS 和端口…", lambda: cloud.run_remote(request, ssh), self.connected)
 
     def connected(self, result):
+        if self.checked and self.checked.get("host") != result["host"]:
+            for k in cloud.KEYS + cloud.EXTRAS + ("password", "confirm"):
+                self.fields[k].set("")
+            self.fields["username"].set("driver")
         self.checked = result
+        self.require_login.set(result.get("require_login", True))
         self.show(1)
 
     def review(self):
@@ -189,7 +202,7 @@ class Wizard:
             self.plan = cloud.configure(self.values()) if not self.checked["existing"] else None
             if not self.plan:
                 for key, val in self.values().items():
-                    if key != "domain":
+                    if key not in ("domain", "require_login"):
                         cloud.checked_value(val)
                 if any(self.values()[k] for k in cloud.XF) and not all(self.values()[k] for k in cloud.XF):
                     raise cloud.BuildError("讯飞的三项凭据需要同时填写。")
@@ -202,7 +215,7 @@ class Wizard:
         self.show(2)
 
     def review_page(self):
-        self.header("确认部署", "确认后才会发送密钥、构建镜像并启动容器。向导不会调用付费 AI 或合成接口。")
+        self.header("确认部署", "确认后才会发送密钥并更新服务。向导不会调用付费 AI 或合成接口。")
         box = self.card()
         host = self.checked["host"]
         label(box, "https://" + host, 19, BLUE, True, wraplength=565).pack(fill="x")
@@ -219,44 +232,75 @@ class Wizard:
                 target = vals[key] or (fallback if self.plan else "沿用服务器上的地址")
                 label(box, title + "    " + target, 13, SUB, wraplength=560).pack(fill="x", pady=3)
         card = self.card()
-        for line in ("配置 Caddy HTTPS 网关与设备登录鉴权",
-                     "安装语音中继和地理查询，检查服务能否启动",
-                     "初始化五个应用的更新清单和空壁纸目录，不覆盖已有发布" if cloud.has_apps() else "建立资源目录，应用、模型和壁纸由管理员自行发布",
-                     "首次部署会生成一次性展示的车机账号密码，请妥善保存"):
-            label(card, "•   " + line, 14, SUB, wraplength=563).pack(fill="x", pady=4)
+        tk.Checkbutton(card, text="要求登录认证", variable=self.require_login, bg=CARD, fg=WHITE,
+                       state="disabled" if self.checked.get("login_locked") else "normal", command=lambda: self.show(2),
+                       activebackground=CARD, activeforeground=BLUE, selectcolor=INPUT, font=(FONT, 14, "bold"),
+                       anchor="w").pack(fill="x")
+        if not self.require_login.get():
+            label(card, "车机只需填写地址。任何能连接的设备都可使用付费接口，请限制网络访问范围。",
+                  14, WARN, wraplength=550).pack(fill="x", pady=6)
+        elif not self.checked["existing"] or not self.checked.get("require_login", True):
+            label(card, "首次建号使用下方信息。密码留空会自动生成，已有账号不会重置。", 13, SUB).pack(anchor="w")
+            self.field(card, "username", "车机账号")
+            self.field(card, "password", "密码（至少 6 位）", True)
+            self.field(card, "confirm", "再次输入密码", True)
+        else:
+            label(card, "已保留原有账号。部署后可在「管理车机账号」中添加用户和重置密码。", 13, SUB,
+                  wraplength=550).pack(fill="x", pady=6)
+            if self.checked.get("login_locked"):
+                label(card, "现有网关的下载保护依赖登录，必须保留认证。", 13, WARN).pack(anchor="w")
         self.action("返回修改", lambda: self.show(1))
         self.action("更新部署" if self.checked["existing"] else "开始部署", self.install, True)
 
     def install(self):
         request = dict(self.values(), action="install")
+        if request["require_login"] and (not self.checked["existing"] or not self.checked.get("require_login", True)):
+            name, pwd, confirm = (self.fields[k].get() for k in ("username", "password", "confirm"))
+            try:
+                if pwd or confirm:
+                    request.update(cloud.account_input(name, pwd, confirm))
+                else:
+                    request["username"] = cloud.account_name(name)
+            except cloud.BuildError as exc:
+                self.status.configure(text=str(exc), fg=WARN)
+                return
+        if not request["require_login"] and not messagebox.askyesno(
+                "允许免登录访问？", "所有能访问此地址的设备都可以调用已启用的业务接口。匿名请求不受账号日额度限制。\n\n确认部署为免登录模式？",
+                default=messagebox.NO):
+            return
         ssh = self.connection()
         self.task("正在上传并启动服务。首次构建可能需要几分钟，请保持连接。",
                   lambda: cloud.run_remote(request, ssh), self.installed)
 
     def installed(self, result):
         self.result = result
-        for field in cloud.KEYS + cloud.EXTRAS + ("key",):
+        for field in cloud.KEYS + cloud.EXTRAS + ("password", "confirm"):
             self.fields[field].set("")
         self.show(3)
         self.check()
 
     def result_page(self):
-        self.header("服务已启动", "请先确认 HTTPS 检查通过，再把账号填入车机。")
+        required = self.result.get("require_login", True)
+        self.header("服务已启动", "要求登录认证" if required else "免登录访问已开启，请确认服务器的网络访问范围。")
         box = self.card()
         self.copyfield(box, "车机地址", "https://" + self.result["host"])
+        if self.result.get("username"):
+            self.copyfield(box, "账号", self.result["username"])
         if self.result.get("password"):
-            self.copyfield(box, "账号", "driver")
             self.copyfield(box, "初始密码", self.result["password"], True)
             label(box, "密码仅本次展示，请在关闭前安全保存。", 13, WARN).pack(anchor="w", pady=4)
-        else:
-            label(box, "使用现有的车机账号登录，原密码保持不变。", 14, SUB).pack(anchor="w", pady=5)
+        elif required and not self.result.get("username"):
+            label(box, "已有账号和密码保持不变。", 14, SUB).pack(anchor="w", pady=5)
         card = self.card()
         label(card, "   ·   ".join(self.result["enabled"]), 14, GREEN, True, wraplength=565).pack(fill="x", pady=4)
-        label(card, "1    桌面 → 设置 → 账号 → 自建服务配置\n2    填入上方地址，选择「将语音地址用于全部服务」并保存\n3    登录账号，按需测试语音、导航和资源下载",
+        label(card, "1    桌面 → 设置 → 云端服务\n2    输入上方域名，点「连接云端」\n3    " +
+              ("用车机账号登录，也可用手机扫码并输入车机确认码" if required else "无需登录，连接成功即可使用"),
               14, SUB, wraplength=565).pack(fill="x", pady=7)
         label(card, "这里只验证连接和访问限制。供应商权限及余额需通过实际调用确认。", 12, MUTE,
               wraplength=566).pack(fill="x")
         self.action("重新检查 HTTPS", self.check)
+        if required:
+            self.action("管理车机账号", self.accounts)
         self.action("完成", self.close, True)
 
     def copyfield(self, box, title, value, hide=False):
@@ -276,14 +320,96 @@ class Wizard:
             toggle = button(row, "查看", reveal)
             toggle.pack(side="right", padx=5)
 
+    def accounts(self, op="list", **values):
+        if self.step != 4:
+            self.return_step = self.step
+        request = dict(values, domain=self.fields["domain"].get(), action="accounts", op=op)
+        ssh = self.connection()
+
+        def done(result):
+            self.rows = result["accounts"]
+            if op == "reset" and self.result and values.get("username") == self.result.get("username"):
+                self.result["password"] = ""
+            self.show(4)
+            self.status.configure(text={"create":"账号已创建，可在车机登录。", "reset":"密码已更新，旧设备已退出。",
+                                        "logout":"已退出该账号的所有设备。", "disable":"已停用账号，旧设备已退出。",
+                                        "enable":"账号已恢复，请重新登录。"}.get(op, ""), fg=GREEN)
+        self.task("正在通过 SSH 管理车机账号…", lambda: cloud.run_remote(request, ssh), done)
+
+    def accounts_page(self):
+        self.header("管理车机账号", self.fields["domain"].get() + "    ·    仅通过 SSH 管理，无需重新部署。")
+        box = self.card()
+        grid = ttk.Treeview(box, columns=("user","state","count"), show="headings", height=6, selectmode="browse")
+        for k, title, size in (("user","车机账号",255),("state","状态",100),("count","有效登录",95)):
+            grid.heading(k, text=title)
+            grid.column(k, width=size, anchor="center")
+        scroll = ttk.Scrollbar(box, orient="vertical", command=grid.yview)
+        grid.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right", fill="y")
+        grid.pack(fill="x", expand=True)
+        for i, row in enumerate(self.rows):
+            state = {"active":"可用", "revoked":"已停用", "expired":"已过期"}.get(row["status"], "未知")
+            grid.insert("", "end", iid=str(i), values=(row["username"], state, row["active_sessions"]))
+
+        def selected():
+            if not grid.selection():
+                self.status.configure(text="请先选择列表里的账号。", fg=WARN)
+                return None
+            return self.rows[int(grid.selection()[0])]
+
+        def operate(op):
+            row = selected() if op != "create" else None
+            if op != "create" and not row:
+                return
+            data = {"id":row["id"]} if row else {}
+            if op in ("create", "reset"):
+                try:
+                    data.update(cloud.account_input(row["username"] if row else self.fields["username"].get(),
+                                                    self.fields["password"].get(), self.fields["confirm"].get()))
+                except cloud.BuildError as exc:
+                    self.status.configure(text=str(exc), fg=WARN)
+                    return
+            if op == "toggle":
+                op = "enable" if row["status"] == "revoked" else "disable"
+            if row:
+                action = {"reset":"重置密码并退出所有设备", "logout":"退出所有设备",
+                          "disable":"停用并退出所有设备", "enable":"恢复使用"}[op]
+                if not messagebox.askyesno("确认操作", row["username"] + "  ·  " + action + "？", default=messagebox.NO):
+                    return
+            self.accounts(op, **data)
+
+        card = self.card()
+        label(card, "新增时填写账号。重置时选中上方账号，只填写两次新密码。", 13, SUB).pack(anchor="w")
+        for key, title in (("username","新账号"),("password","新密码"),("confirm","再次输入密码")):
+            self.fields[key].set("")
+            self.field(card, key, title, key != "username")
+        row = frame(card)
+        row.pack(fill="x", pady=(6,0))
+        for op, title in (("create","新增账号"),("reset","重置密码"),("logout","退出设备"),("toggle","停用 / 恢复")):
+            button(row, title, lambda o=op: operate(o), op == "create").pack(side="left", padx=(0,6))
+        def back():
+            self.fields["username"].set("driver")
+            self.fields["password"].set("")
+            self.fields["confirm"].set("")
+            self.rows = []
+            self.show(self.return_step)
+        self.action("返回", back)
+        self.action("刷新列表", self.accounts)
+
     def check(self):
         raw = self.fields["domain"].get()
-        self.task("正在检查 TLS 与匿名访问限制…",
-                  lambda: cloud.verify_public(cloud.domain_name(raw)), self.report)
+        ssh = self.connection()
+        required = self.result.get("require_login") if self.result else None
+        def check():
+            host = cloud.target_name(raw)
+            if re.fullmatch(r"[0-9.]+", host):
+                return cloud.run_remote(dict(domain=host, action="gateway_check"), ssh)["gateway_status"]
+            return cloud.verify_public(host, required)
+        self.task("正在检查 TLS 与匿名访问限制…", check, self.report)
 
     def report(self, state):
         self.public_status = state
-        self.status.configure(text=cloud.CHECK_TEXT[state], fg=GREEN if state == "ready" else WARN)
+        self.status.configure(text=cloud.CHECK_TEXT[state], fg=GREEN if state in ("ready", "direct") else WARN)
 
     def task(self, desc, fn, finish):
         if self.busy:
@@ -292,8 +418,10 @@ class Wizard:
         self.status.configure(text=desc, fg=BLUE)
         for button_ in self.actions.winfo_children():
             button_.configure(state="disabled")
+        disabled = []
         for entry in self.descendants(self.body):
-            if isinstance(entry, (tk.Entry, tk.Button)) and entry["state"] == "normal":
+            if isinstance(entry, (tk.Entry, tk.Button, tk.Checkbutton)) and entry["state"] == "normal":
+                disabled.append(entry)
                 entry.configure(state="disabled")
         self.bar.pack(side="bottom", fill="x", pady=4)
         self.bar.start(14)
@@ -317,9 +445,8 @@ class Wizard:
             self.bar.pack_forget()
             for button_ in self.actions.winfo_children():
                 button_.configure(state="normal")
-            for entry in self.descendants(self.body):
-                if isinstance(entry, (tk.Entry, tk.Button)) and entry["state"] == "disabled":
-                    entry.configure(state="normal")
+            for entry in disabled:
+                entry.configure(state="normal")
             self.status.configure(text=err or "", fg=WARN)
             if err is None:
                 finish(result)

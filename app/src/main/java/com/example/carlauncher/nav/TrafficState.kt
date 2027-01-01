@@ -65,6 +65,13 @@ data class TrafficLightSnapshot(
         return age in 0..ttlMs
     }
 
+    /** 同秒内原样重发的倒计时不重新起表。变色、方向变化或新的整秒读数优先。 */
+    internal fun accept(next: TrafficLightSnapshot): TrafficLightSnapshot {
+        if (!active || !next.active || seconds < 0) return next
+        val delta = next.updatedAt - updatedAt
+        return if (delta in 0L..999L && next.copy(updatedAt = updatedAt) == this) this else next
+    }
+
     fun secondsAt(nowMs: Long): Int {
         if (seconds < 0) return -1
         val elapsed = ((nowMs - updatedAt).coerceAtLeast(0L) / 1000L).toInt()
@@ -175,7 +182,7 @@ object TrafficRepo {
 
     fun updateLight(light: TrafficLightSnapshot) {
         val cur = _state.value
-        emit(cur.copy(light = light))
+        emit(cur.copy(light = cur.light.accept(light)))
     }
 
     fun updateRoad(road: RoadTrafficSnapshot) {

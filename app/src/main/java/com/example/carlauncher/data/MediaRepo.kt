@@ -15,6 +15,8 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import com.example.carlauncher.music.AudioArbiter
+import com.example.carlauncher.music.MusicSessions
+import com.example.carlauncher.music.PlaybackActions
 import com.example.carlauncher.music.KugouLink
 import com.example.carlauncher.music.NeteaseLink
 import com.example.carlauncher.music.NetLyric
@@ -107,6 +109,7 @@ object MediaRepo {
 
     @Volatile private var ctrl: MediaController? = null
     fun sessionPackage(): String? = ctrl?.packageName
+    internal fun sessionIdentity() = ctrl?.sessionToken
 
     /** 封面缓存：同一张图反复 refresh 时不要重复下载/解码 */
     private var artKey: String? = null
@@ -143,11 +146,27 @@ object MediaRepo {
     @Volatile private var sourceSwitchAt: Long = 0L
     private const val SOURCE_SWITCH_HOLD_MS = 3000L
 
-    /** 灵动岛/桌面选了新音源：立即记下目标，等它的会话或用户真正开播 */
-    fun noteSourceSwitch(pkg: String) {
-        if (pkg.isBlank()) return
+    internal fun recentSource(): String? = selectedSourcePkg.takeIf {
+        it.isNotBlank() && SystemClock.elapsedRealtime() - sourceSwitchAt in 0L until SOURCE_SWITCH_HOLD_MS
+    }
+
+    private val actions = PlaybackActions()
+    internal fun playbackAction() = actions.current()
+
+    /** 明确操作后，旧切源、旧导航的自动续播都应让位。 */
+    internal fun userAction(): Long = synchronized(navPaused) {
+        navPaused.clear()
+        actions.begin()
+    }
+
+    fun noteSourceSwitch(pkg: String): Long {
+        if (pkg.isBlank()) return actions.current()
+        val action = userAction()
+        pendingUntil = 0L
         selectedSourcePkg = pkg
         sourceSwitchAt = SystemClock.elapsedRealtime()
+        if (ctrl?.packageName != pkg) ctrl = null
+        return action
     }
 
     /** 短任务用的小作用域（发包后补一次刷新，不等下一秒轮询） */
@@ -214,9 +233,10 @@ object MediaRepo {
      * 少了这一步，用户从 QQ 音乐切到 U 盘，两边会一起唱 —— 车机上听得非常明显。
      * 会话拿不到（QQ 车机版有的版本不注册）时，退到它自己的广播通道发一条暂停。
      */
-    fun pauseOthers(ctx: Context) {
+    fun pauseOthers(ctx: Context, action: Long = noteSourceSwitch(com.example.carlauncher.music.UsbPlayer.PKG)) {
         scope.launch {
-            var paused = false
+            if (!actions.valid(action)) return@launch
+            var qqHasSession = false
             runCatching {
                 val msm = ctx.getSystemService(MediaSessionManager::class.java)
                 if (msm != null) {
@@ -224,17 +244,20 @@ object MediaRepo {
                     @Suppress("DEPRECATION")
                     val list = msm.getActiveSessions(cn)
                     for (c in list) {
-                        if (c.packageName == ctx.packageName) continue
+                        if (!actions.valid(action)) return@launch
+                        if (c.packageName == QQMusicCarLink.PKG) qqHasSession = true
+                        if (c.packageName == ctx.packageName || !MusicSessions.eligible(c.packageName)) continue
                         val st = c.playbackState?.state ?: continue
                         if (st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_BUFFERING) {
                             runCatching { c.transportControls.pause() }
-                            paused = true
                         }
                     }
                 }
             }
-            if (!paused) {
-                // 没有会话在播：可能 QQ 音乐就是没注册会话的那种，广播问一句
+            if (!actions.valid(action)) return@launch
+            if (!qqHasSession && (QQMusicCarLink.snap.value?.playing == true ||
+                    AudioArbiter.currentHolder() == QQMusicCarLink.PKG)) {
+                // 已暂停或有会话的 QQ 不发第二条私有指令，避免误切歌。
                 runCatching { QQMusicCarLink.control(ctx, 2) }
             }
             ctrl = null
@@ -247,12 +270,13 @@ object MediaRepo {
      * 目标音源的空态，等用户自己点「打开音乐」。
      */
     fun switchToSource(ctx: Context, pkg: String) {
-        if (pkg.isBlank() || pkg == com.example.carlauncher.music.UsbPlayer.PKG) return
-        scope.launch { switchToSourceNow(ctx.applicationContext, pkg) }
+        if (!MusicSessions.eligible(pkg) || pkg == com.example.carlauncher.music.UsbPlayer.PKG) return
+        val action = noteSourceSwitch(pkg)
+        scope.launch { switchToSourceNow(ctx.applicationContext, pkg, action) }
     }
 
-    private suspend fun switchToSourceNow(ctx: Context, pkg: String) {
-        noteSourceSwitch(pkg)
+    private suspend fun switchToSourceNow(ctx: Context, pkg: String, action: Long) {
+        if (!actions.valid(action)) return
         val msm = ctx.getSystemService(MediaSessionManager::class.java)
         val cn = ComponentName(ctx, NavNotificationListener::class.java)
 
@@ -266,7 +290,9 @@ object MediaRepo {
         val qqHadSession = initialSessions.any { it.packageName == QQMusicCarLink.PKG }
         runCatching {
             for (c in initialSessions) {
-                if (c.packageName == ctx.packageName || c.packageName == pkg) continue
+                if (!actions.valid(action)) return
+                if (c.packageName == ctx.packageName || c.packageName == pkg ||
+                    !MusicSessions.eligible(c.packageName)) continue
                 val st = c.playbackState?.state ?: continue
                 if (st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_BUFFERING) {
                     runCatching { c.transportControls.pause() }
@@ -275,6 +301,7 @@ object MediaRepo {
         }
         // 只有 QQ 完全没有注册 MediaSession 时才走专用广播暂停。
         // 已经有会话且刚被 transport 暂停时再发广播，QQ 会把它当成"切下一首"重新播起来。
+        if (!actions.valid(action)) return
         if (pkg != QQMusicCarLink.PKG && !qqHadSession) {
             val qqPlaying = QQMusicCarLink.snap.value?.playing == true ||
                 AudioArbiter.currentHolder() == QQMusicCarLink.PKG
@@ -293,11 +320,13 @@ object MediaRepo {
         var playing = false
         var qqBroadcastTried = false
         for (attempt in 0 until 3) {
+            if (!actions.valid(action)) return
             var sessionState: Int? = null
             var hasSession = false
             runCatching {
                 val c = sessionsOf().firstOrNull { it.packageName == pkg }
                 if (c != null) {
+                    if (!actions.valid(action)) return
                     hasSession = true
                     sessionState = c.playbackState?.state
                     if (sessionState == PlaybackState.STATE_PLAYING ||
@@ -309,12 +338,14 @@ object MediaRepo {
                     }
                 }
             }
+            if (!actions.valid(action)) return
             if (!playing && pkg == QQMusicCarLink.PKG && !hasSession && !qqBroadcastTried) {
                 qqBroadcastTried = true
                 runCatching { QQMusicCarLink.control(ctx, 1) }
             }
             if (playing) break
             if (attempt < 2) kotlinx.coroutines.delay(if (attempt == 0) 450L else 650L)
+            if (!actions.valid(action)) return
             val nowState = runCatching {
                 sessionsOf().firstOrNull { it.packageName == pkg }?.playbackState?.state
             }.getOrNull()
@@ -348,6 +379,7 @@ object MediaRepo {
     private val navPaused = LinkedHashSet<String>()
 
     fun pauseOthersForNav(ctx: Context) {
+        val action = actions.current()
         scope.launch {
             val done = LinkedHashSet<String>()
             runCatching {
@@ -357,19 +389,18 @@ object MediaRepo {
                 val list = msm.getActiveSessions(cn)
                 for (c in list) {
                     if (c.packageName == ctx.packageName) continue
-                    // 导航自己不动 —— 这类联动的目的就是"只留导航的声音"
-                    if (com.example.carlauncher.music.NavGuard.isNavPkg(c.packageName)) continue
+                    if (!actions.valid(action)) return@launch
+                    if (!MusicSessions.eligible(c.packageName)) continue
                     val st = c.playbackState?.state ?: continue
                     if (st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_BUFFERING) {
-                        runCatching { c.transportControls.pause() }
-                        done += c.packageName
+                        runCatching { c.transportControls.pause() }.onSuccess { done += c.packageName }
                     }
                 }
             }
             // 别再补一条 QQ 的暂停广播：QQ 车机版是守焦点的，GAIN_TRANSIENT 已经让它
             // 自己停了，再发一条广播它会当成"要我暂停"的指令反手重新抢焦点，
             // 实测会把我们的代理焦点直接顶掉（日志里那句"代理焦点被拿走（-1）"）。
-            synchronized(navPaused) { navPaused += done }
+            synchronized(navPaused) { if (actions.valid(action)) navPaused += done }
             if (done.isNotEmpty()) {
                 android.util.Log.i("MediaRepo", "暂停兜底：${done.joinToString()}")
             }
@@ -378,6 +409,7 @@ object MediaRepo {
 
     /** 播报结束：把我们按暂停的那几路放回去。已经被用户自己播起来的跳过 */
     fun resumePausedByNav(ctx: Context) {
+        val action = actions.current()
         val pkgs = synchronized(navPaused) {
             navPaused.toList().also { navPaused.clear() }
         }
@@ -393,6 +425,7 @@ object MediaRepo {
             fun push() {
                 var qqHasSession = false
                 for (c in sessionsOf()) {
+                    if (!actions.valid(action)) return
                     if (c.packageName !in pkgs) continue
                     if (c.packageName == QQMusicCarLink.PKG) qqHasSession = true
                     if (c.playbackState?.state == PlaybackState.STATE_PLAYING) continue
@@ -402,7 +435,7 @@ object MediaRepo {
                 // MediaSession 时再收一条专用广播，会触发它自身解析异常并把刚拉起的
                 // 播放立刻按停（日志：BroadcastReceiverCenterForThird.parseUrlObject
                 // ClassCastException → AudioTrack.pause）。
-                if (QQMusicCarLink.PKG in pkgs && !qqHasSession) {
+                if (actions.valid(action) && QQMusicCarLink.PKG in pkgs && !qqHasSession) {
                     runCatching { QQMusicCarLink.control(ctx, 1) }
                 }
             }
@@ -414,6 +447,7 @@ object MediaRepo {
             // 如果这一刻焦点还没从语音端/导航播报手里还回来，它会自己又暂停
             // （实测出现过"恢复 6ms 又被按下去"）。900ms 后还没响就补推一次。
             kotlinx.coroutines.delay(900)
+            if (!actions.valid(action)) return@launch
             val playing = sessionsOf().any {
                 it.packageName in pkgs &&
                     it.playbackState?.state == PlaybackState.STATE_PLAYING
@@ -425,7 +459,7 @@ object MediaRepo {
                     it.packageName in pkgs &&
                         it.playbackState?.state == PlaybackState.STATE_PLAYING
                 }
-                if (still) {
+                if (still && actions.valid(action)) {
                     // 最后兜底：发一次系统媒体播放键，等价用户按下播放键
                     runCatching {
                         val am = ctx.getSystemService(android.media.AudioManager::class.java)
@@ -456,34 +490,26 @@ object MediaRepo {
      * 只给 NavGuard 的通道回切用，且只在"播报前有声音、播报后没声音"时调用，
      * 平时不会自动把用户暂停的歌播起来。
      */
-    fun recoverPlayback(ctx: Context) {
+    internal fun recoverPlayback(ctx: Context, action: Long) {
+        val pkg = state.value.pkg
+        if (!MusicSessions.eligible(pkg) || pkg == ctx.packageName ||
+            pkg == com.example.carlauncher.music.UsbPlayer.PKG) return
         scope.launch {
-            var pushed = false
-            runCatching {
-                val msm = ctx.getSystemService(MediaSessionManager::class.java) ?: return@runCatching
-                val cn = ComponentName(ctx, NavNotificationListener::class.java)
+            if (!actions.valid(action)) return@launch
+            val sessions = runCatching {
+                val msm = ctx.getSystemService(MediaSessionManager::class.java) ?: return@launch
                 @Suppress("DEPRECATION")
-                val list = msm.getActiveSessions(cn)
-                val target = list.firstOrNull {
-                    it.packageName != ctx.packageName &&
-                        it.playbackState?.state == PlaybackState.STATE_PAUSED
-                } ?: return@runCatching
+                msm.getActiveSessions(ComponentName(ctx, NavNotificationListener::class.java))
+            }.getOrNull() ?: return@launch
+            // 不猜测任意暂停会话。播报间换过源或已有音乐出声时，旧的恢复任务直接结束。
+            val target = sessions.firstOrNull { it.packageName == pkg }
+            if (sessions.any { MusicSessions.eligible(it.packageName) &&
+                    it.playbackState?.state == PlaybackState.STATE_PLAYING }) return@launch
+            if (!actions.valid(action) || pkg != state.value.pkg) return@launch
+            if (target?.playbackState?.state == PlaybackState.STATE_PAUSED) {
                 runCatching { target.transportControls.play() }
-                pushed = true
-                android.util.Log.i("MediaRepo", "通道回切后重推播放：${target.packageName}")
-            }
-            // QQ 车机版没有会话，只能走它自己的广播
-            if (!pushed) {
+            } else if (target == null && pkg == QQMusicCarLink.PKG) {
                 runCatching { QQMusicCarLink.control(ctx, 1) }
-                android.util.Log.i("MediaRepo", "通道回切后重推播放：QQ 广播")
-                // 广播不一定被接（QQ 只在特定界面认这条），再等半秒看有没有声音，
-                // 还是没有就按一下媒体播放键 —— 效果等于用户自己伸手按了一下
-                kotlinx.coroutines.delay(700)
-                val am = ctx.getSystemService(android.media.AudioManager::class.java)
-                if (am == null || !am.isMusicActive) {
-                    runCatching { com.example.carlauncher.util.RootShell.exec("input keyevent 126", 4) }
-                    android.util.Log.i("MediaRepo", "通道回切后重推播放：媒体键")
-                }
             }
         }
     }
@@ -505,6 +531,7 @@ object MediaRepo {
     }
 
     private fun doRefresh(ctx: Context) {
+        val action = actions.current()
         appCtx = ctx.applicationContext
         QQMusicCarLink.ensure(ctx)
         val retry = lyricRetry.getAndSet(false)
@@ -516,6 +543,7 @@ object MediaRepo {
         if (usb.active && usb.track != null) {
             val t = usb.track
             val lines = applyOffset(ctx, usbLyric(ctx, t, retry))
+            if (!actions.valid(action)) return
             state.value = MediaState(
                 available = true,
                 denied = false,
@@ -549,25 +577,16 @@ object MediaRepo {
             }
             // 从 v305 起 U 盘播放也挂了自己的 MediaSession。不排掉的话，
             // "遥控别人"这一层会把自己当成音源去遥控，状态来回打架。
-            sessions = sessions.filter { it.packageName != ctx.packageName }
+            sessions = sessions.filter { it.packageName != ctx.packageName && MusicSessions.eligible(it.packageName) }
         }
 
-        val playingSession = sessions.firstOrNull {
-            it.playbackState?.state == PlaybackState.STATE_PLAYING
-        }
-        val nowElapsed = SystemClock.elapsedRealtime()
-        val switchedJustNow = selectedSourcePkg.isNotBlank() &&
-            nowElapsed - sourceSwitchAt < SOURCE_SWITCH_HOLD_MS
         val selectedPkg = selectedSourcePkg
-        // 正常播放时记住最后出声的那一路；切换后的 3 秒保护期内不让旧音源把选定项顶掉
-        if (playingSession != null && (!switchedJustNow || playingSession.packageName == selectedPkg)) {
-            selectedSourcePkg = playingSession.packageName
-        }
-        val target = when {
-            playingSession != null && (!switchedJustNow || playingSession.packageName == selectedPkg) -> playingSession
-            selectedPkg.isNotBlank() -> sessions.firstOrNull { it.packageName == selectedPkg }
-            else -> playingSession ?: sessions.firstOrNull()
-        }
+        val switching = recentSource() == selectedPkg
+        val target = MusicSessions.choose(sessions, selectedPkg, switching, AudioArbiter.currentHolder(),
+            { it.packageName }, { it.playbackState?.state == PlaybackState.STATE_PLAYING })
+        if (!actions.valid(action)) return
+        if (target != null && target.playbackState?.state == PlaybackState.STATE_PLAYING &&
+            selectedSourcePkg == selectedPkg) selectedSourcePkg = target.packageName
         // 目标音源还没注册会话（刚装好/刚拉起）：用选定包名占位，避免退回旧音源的暂停曲目
         val placeholderPkg = if (target == null) selectedPkg else ""
 
@@ -645,7 +664,7 @@ object MediaRepo {
 
         // 刚点过播放/暂停：播放器自己还没跟上，短窗口内以用户这一下为准，
         // 否则轮询会拿旧状态把按钮和唱臂打回去，看着像"点了两下"
-        if (System.currentTimeMillis() < pendingUntil) playing = pendingPlaying
+        if (SystemClock.elapsedRealtime() < pendingUntil) playing = pendingPlaying
 
         // ---- 封面：Bitmap 优先，其次小图标，最后才是各种 URI ----
         val key = "$title|$artist|${pkg}"
@@ -720,6 +739,7 @@ object MediaRepo {
             dumpExtras("ps", ps?.extras)
         }
 
+        if (!actions.valid(action)) return
         state.value = MediaState(
             available = available,
             denied = denied && !available,
@@ -980,6 +1000,7 @@ object MediaRepo {
      * QQ 音乐如果没有注册会话（部分车机版就是不给），退到它自己的广播命令。
      */
     fun toggle(ctx: Context) {
+        userAction()
         // U 盘接管时，控制的是自己的播放器，不是系统会话
         if (com.example.carlauncher.music.UsbPlayer.state.value.active) {
             com.example.carlauncher.music.UsbPlayer.toggle(ctx)
@@ -991,7 +1012,7 @@ object MediaRepo {
         // 按钮图标和唱臂要慢半拍才动，手指已经抬起来了
         state.value = state.value.copy(isPlaying = next)
         pendingPlaying = next
-        pendingUntil = System.currentTimeMillis() + 900L
+        pendingUntil = SystemClock.elapsedRealtime() + 900L
 
         val c = ctrl
         if (c != null) {
@@ -1051,6 +1072,7 @@ object MediaRepo {
     }
 
     fun pause(ctx: Context): Boolean {
+        userAction()
         if (com.example.carlauncher.music.UsbPlayer.state.value.active) {
             com.example.carlauncher.music.UsbPlayer.forgetNavPause()
             com.example.carlauncher.music.UsbPlayer.pauseForOther()
@@ -1062,6 +1084,7 @@ object MediaRepo {
 
     /** 语音明确要求继续播放：幂等播放，只恢复当前音源，不拉起新界面。 */
     fun play(ctx: Context): Boolean {
+        userAction()
         if (com.example.carlauncher.music.UsbPlayer.state.value.active) {
             if (!com.example.carlauncher.music.UsbPlayer.state.value.playing) {
                 com.example.carlauncher.music.UsbPlayer.toggle(ctx)
@@ -1086,6 +1109,7 @@ object MediaRepo {
     }
 
     fun next(ctx: Context) {
+        userAction()
         if (com.example.carlauncher.music.UsbPlayer.state.value.active) {
             com.example.carlauncher.music.UsbPlayer.next(ctx)
             quick.launch { kotlinx.coroutines.delay(150); doRefresh(ctx) }
@@ -1101,6 +1125,7 @@ object MediaRepo {
     }
 
     fun prev(ctx: Context) {
+        userAction()
         if (com.example.carlauncher.music.UsbPlayer.state.value.active) {
             com.example.carlauncher.music.UsbPlayer.prev(ctx)
             quick.launch { kotlinx.coroutines.delay(150); doRefresh(ctx) }

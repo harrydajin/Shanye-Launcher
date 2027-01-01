@@ -1,3 +1,4 @@
+import java.text.Normalizer
 import java.util.Properties
 
 plugins {
@@ -35,19 +36,67 @@ if (!hasReleaseSigning && !allowDebugReleaseSigning) {
 }
 // 账号通过用户名密码/扫码登录；构建期不再注入任何内置账号凭证。
 
+// Compile the existing MIT pronunciation data once. No word segmenter or model is
+// loaded on launcher startup. The APK only needs the folded initials and finals.
+val soundInput = rootProject.file("voice/src/main/assets/pinyin")
+val commandSounds = layout.buildDirectory.dir("generated/command-sounds")
+val prepareCommandSounds by tasks.registering {
+    val chars = soundInput.resolve("chars.txt")
+    val license = soundInput.resolve("LICENSE-pinyin-data.txt")
+    inputs.files(chars, license)
+    outputs.dir(commandSounds)
+    doLast {
+        val folder = commandSounds.get().dir("voice").asFile
+        folder.mkdirs()
+        license.copyTo(folder.resolve(license.name), overwrite = true)
+        val groups = sortedMapOf<String, StringBuilder>()
+        val nasal = mapOf("ang" to "an", "eng" to "en", "ing" to "in",
+            "iang" to "ian", "uang" to "uan", "ueng" to "uen", "ve" to "ue")
+        chars.forEachLine(Charsets.UTF_8) { row ->
+            if (!row.startsWith("U+")) return@forEachLine
+            val code = row.substringAfter("U+").substringBefore(':').toInt(16)
+            if (code !in 0x3400..0x9fff && code != 0x3007) return@forEachLine
+            val raw = row.substringAfter(':').trim().substringBefore(',').substringBefore(' ')
+            val sound = Normalizer.normalize(raw, Normalizer.Form.NFD)
+                .replace("u\u0308", "v").filter { it in 'a'..'z' }
+            if (sound.isEmpty()) return@forEachLine
+            val onset = when {
+                sound.startsWith("zh") || sound.startsWith("ch") || sound.startsWith("sh") -> 2
+                sound.first() in "aeiouv" -> 0
+                else -> 1
+            }
+            val head = when (val first = sound.take(onset)) {
+                "n" -> "l"
+                "f" -> "h"
+                else -> first.take(1)
+            }
+            val tail = sound.drop(onset)
+            val folded = head + (nasal[tail] ?: tail)
+            groups.getOrPut(folded) { StringBuilder() }.append(code.toChar())
+        }
+        check(groups.values.sumOf { it.length } > 20000)
+        folder.resolve("command-sounds.txt").bufferedWriter(Charsets.UTF_8).use { writer ->
+            for ((sound, letters) in groups) writer.write("$sound $letters\n")
+        }
+    }
+}
+
+tasks.named("preBuild") { dependsOn(prepareCommandSounds) }
+
+// MiSans 可作为应用字体嵌入。源码不分发独立字库，未放置字体文件时仍能构建。
+val hasMiSans = file("src/main/res/font/misans_vf.ttf").isFile
+
 android {
     namespace = "com.example.carlauncher"
     compileSdk = 34
 
     defaultConfig {
         applicationId = "com.example.carlauncher"
+        buildConfigField("int", "MISANS_FONT", if (hasMiSans) "R.font.misans_vf" else "0")
         minSdk = 26          // 7862 / Android 10 起步
         targetSdk = 34
-        versionCode = 500
-        versionName = "0.7.44"
-        // 只留 arm64：车机是 aarch64，Vosk 四个架构的 so 全带上多出 26MB，
-        // 砍掉 armeabi-v7a/x86/x86_64 后 APK 少一大半
-        ndk { abiFilters += listOf("arm64-v8a") }
+        versionCode = 509
+        versionName = "0.7.53"
     }
 
     signingConfigs {
@@ -88,6 +137,7 @@ android {
     // 桌面与壁纸共用的编译期配置源码（昼夜过渡时长等），两个 APK 编译同一份文件。
     sourceSets {
         getByName("main") {
+            resources.srcDir(commandSounds)
             java.srcDir("$rootDir/shared/src/main/java")
             java.srcDir("$rootDir/shared-ui/src/main/java")
         }
@@ -117,23 +167,7 @@ android {
             "/META-INF/{AL2.0,LGPL2.1}",
             "/META-INF/DEPENDENCIES",
             "DebugProbesKt.bin",
-            "kotlin-tooling-metadata.json",
-            // HanLP portable 把整套词典塞进了 jar 资源（解压 22MB、压缩后 6.5MB），
-            // 我们只调 HanLP.segment 做分词 + 词性判断，用到的只有核心词表、
-            // ngram、CustomDictionary、CharTable 和词性表。下面这些是拼音转换、
-            // 人名/机构名/地名识别、繁简转换、同义词各自专用的表，删掉不影响分词。
-            //
-            // 注意 person 那套不能删：ViterbiSegment 的静态初始化里硬加载人名词典
-            // （PersonDictionary.<clinit>），缺文件直接抛"人名词典加载失败"，
-            // 整个分词都不可用，试过了。所以这里只去掉另外五类。
-            // 拼音表必须留：voice 的 VoiceFuzzy 靠它把"你好小字/你好小智"折成同一串音节。
-            // 只留 463KB 的 pinyin.txt，不带 2.7MB 的 .bin 预编译缓存（首次读 txt 会慢几百毫秒，
-            // 由 VoiceFuzzy 在后台预热线程里提前踩掉）。
-            "data/dictionary/pinyin/pinyin.txt.bin",
-            "data/dictionary/tc/**",
-            "data/dictionary/synonym/**",
-            "data/dictionary/organization/**",
-            "data/dictionary/place/**"
+            "kotlin-tooling-metadata.json"
         )
         // AAR 里的 so 是直接放在 jni/ 下的老格式，关闭压缩、保持对齐
         jniLibs.useLegacyPackaging = true
@@ -152,10 +186,6 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
     // 安装后把 baseline profile 编译成机器码，冷启动少走一遍 JIT
     implementation("androidx.profileinstaller:profileinstaller:1.3.1")
-
-    // 文字层 NLU：把"导航到晋城"切成动作词+地名名词短语，离线便携词典版。
-    // 收音和 Vosk 识别已拆到独立语音 APK，桌面只做文字理解。
-    implementation("com.hankcs:hanlp:portable-1.8.3")
 
     // 旧配置把这两个当成普通 dependency 打进 release，纯属白送体积
     debugImplementation("androidx.compose.ui:ui-tooling")

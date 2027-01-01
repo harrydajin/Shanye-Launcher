@@ -306,7 +306,7 @@ object VoiceBridge {
         // 新版本唤醒词由语音 App 自己持有；桌面只在升级后首次拉起时迁移一次旧配置，
         // 之后不再下发，避免覆盖用户在语音 App 里改过的新词。
         val migrate = !prefs.wakeWordMigrated(ctx)
-        val intent = Intent(ACTION_SCREEN_ON).setPackage(VOICE_PKG)
+        val intent = Intent(ACTION_SCREEN_ON).setClassName(VOICE_PKG, "$VOICE_PKG.WakeService")
         if (migrate) {
             intent.putExtra(EXTRA_WAKE_WORD, prefs.wakeWord(ctx))
         }
@@ -339,6 +339,28 @@ object VoiceBridge {
         ctx.startService(Intent(ACTION_SCREEN_OFF).setPackage(VOICE_PKG))
         true
     }.onFailure { Log.w(TAG, "停止唤醒监听失败", it) }.getOrDefault(false)
+
+    /** 普通服务请求可能只留下 app=null。每次开机补启前重新检查用户选择和权限。 */
+    fun tryBootEntry(ctx: Context, start: (String, String) -> Unit) {
+        val elapsed = android.os.SystemClock.elapsedRealtime()
+        if (Build.VERSION.SDK_INT !in 26..29 || elapsed > 120_000L) return
+        val pm = ctx.packageManager
+        val activity = "$VOICE_PKG.WakeBootActivity"
+        runCatching {
+            if (!VoiceStartPolicy.allowBootEntry(Build.VERSION.SDK_INT, elapsed,
+                    com.example.carlauncher.data.Prefs.voiceAutoStart(ctx),
+                    com.example.carlauncher.util.DeviceProfile.isDefaultHome(ctx),
+                    ctx.getSystemService(android.os.PowerManager::class.java)?.isInteractive == true,
+                    pm.checkPermission(android.Manifest.permission.RECORD_AUDIO, VOICE_PKG) ==
+                        android.content.pm.PackageManager.PERMISSION_GRANTED)) return
+            if (pm.checkSignatures(ctx.packageName, VOICE_PKG) !=
+                android.content.pm.PackageManager.SIGNATURE_MATCH) return
+            val entry = pm.getActivityInfo(android.content.ComponentName(VOICE_PKG, activity), 0)
+            if (entry.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_STOPPED != 0) return
+            start(VOICE_PKG, activity)
+            Log.i(TAG, "已请求语音开机入口")
+        }.onFailure { Log.i(TAG, "语音开机入口不可用 ${it.javaClass.simpleName}") }
+    }
 
     /** 语音 APK 是否已安装 */
     fun isInstalled(ctx: Context): Boolean =

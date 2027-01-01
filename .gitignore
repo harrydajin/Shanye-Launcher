@@ -1,6 +1,8 @@
 *.iml
 .gradle/
 local.properties
+# MiSans 仅嵌入桌面 APK，独立字库不进入源代码仓库
+/app/src/main/res/font/misans_vf.ttf
 .idea/
 .DS_Store
 build/

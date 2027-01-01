@@ -183,7 +183,7 @@ val ThemeByd: AppTheme = AppTheme(
     // 原厂没有翻页：桌面就一屏，音乐在卡片里，应用列表点底栏进
     paging = false,
     cardStyle = "byd",
-    // 图标与字体只在这套主题里换：线性图标 + Inter（山野仍是 Material 图标 + 系统字体）
+    // 线性图标和 MiSans 仅用于经典桌面。
     iconSet = IconSet.LINE,
     font = AppFont,
     homeLayout = HomeLayouts.Byd,

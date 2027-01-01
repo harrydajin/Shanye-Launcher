@@ -5,6 +5,7 @@ import com.example.carlauncher.MainActivity
 import com.example.carlauncher.Page
 import com.example.carlauncher.nav.NavPick
 import com.example.carlauncher.nav.NavCountdown
+import com.example.carlauncher.scene.SceneVoice
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -119,6 +120,10 @@ object VoiceLinkHub {
     private var turnReply = ""
     private var awaitingSpeech = false
     private var inDialogSession = false
+    internal fun holdsPlayback() = inDialogSession || awaitingSpeech || when (turnPhase) {
+        "wake_pre", "listening", "processing", "preparing", "speaking" -> true
+        else -> false
+    }
     private var turnHadBegin = false
     /** 本轮是“没事儿了/算了”这类收尾语：播完后灵动岛立即收起，不展示 done 停留 */
     private var turnEndSession = false
@@ -399,6 +404,16 @@ object VoiceLinkHub {
         val speechId = turnSeq
         val run = Runnable {
             if (!isTurnCurrent(speechId)) return@Runnable
+            SceneVoice.cloudQuery(text)?.let { query ->
+                SceneVoice.reset()
+                requestScene(host, text, query, speechId)
+                return@Runnable
+            }
+            com.example.carlauncher.scene.SceneAssistant.interacted()
+            SceneVoice.handle(text, turnEpoch)?.let { answer ->
+                sceneReply(host, text, answer, speechId)
+                return@Runnable
+            }
             FollowUp.control(text)?.let {
                 NavPick.distanceTopic.clear()
                 if (it in setOf(FollowUp.Control.RESET, FollowUp.Control.FORGET_ALL)) NavPick.dismiss()
@@ -531,6 +546,41 @@ object VoiceLinkHub {
     }
 
     /** 本地规则未命中时才走云端；网络等待和模型推理都离开主线程。 */
+    private fun sceneReply(host: Context, text: String, answer: String, id: Long) {
+        deliverReply(host, text, VoiceIntent.Reply(answer, "status_on_screen", speakText = answer, scene = true), id)
+    }
+
+    /** Explicit opt-in for this utterance only. No history, telemetry, favorite locations or executable AI actions. */
+    private fun requestScene(host: Context, text: String, query: String, id: Long) {
+        if (NavPick.visible || query.length !in 3..90 || com.example.carlauncher.scene.SceneGrammar.ignitionRequest(query) || !canUseVoiceCloud()) {
+            val message = when {
+                NavPick.visible -> "请先完成或取消选点。"
+                com.example.carlauncher.scene.SceneGrammar.ignitionRequest(query) -> "没有可靠的点火或挡位信号，请改用上车或亮屏条件。"
+                !canUseVoiceCloud() -> "云端不可用，可以直接说“每天早上上车播放音乐”。"
+                else -> "请在同一句话里简短描述规则。"
+            }
+            sceneReply(host, text, message, id)
+            return
+        }
+        val prompt = "只做文字改写，不操作设备。用一句中文表达条件和动作，保留所有时间、条件、否定和延时。示例：工作日下午五点以后上车提醒我回家、手机蓝牙断开等十秒再暂停音乐、导航时隐藏歌词导航结束后恢复。只答改写结果，不能保留原意就答无法改写。原句：" + query
+        val body = Conversation.payload(prompt, emptyList(), emptyMap(), null)
+        val epoch = turnEpoch
+        val requestId = aiRequestId.incrementAndGet()
+        val job = waitForCloud(id, 14_000L) { sceneReply(host, text, "改写超时，未做改动。", id) }
+        aiExecutor.execute {
+            val phrase = runCatching { AiVoiceClient.understand(appCtx, prompt, body, epoch, job::track) }
+                .getOrNull()?.takeIf { it.status == "answer" && it.actions.isEmpty() }?.reply
+            main.post {
+                if (!acceptCloud(job) || requestId != aiRequestId.get() || !isTurnCurrent(id)) return@post
+                if (epoch != AppEndpoints.authEpoch || NavPick.visible) {
+                    cancel(appCtx, "场景上下文已变更")
+                    return@post
+                }
+                sceneReply(host, text, SceneVoice.cloudDraft(phrase, epoch), id)
+            }
+        }
+    }
+
     private fun requestAi(host: Context, text: String, speechId: Long, history: List<Conversation.Turn>) {
         val blocked = com.example.carlauncher.net.CloudAccess.blockedMessage(appCtx)
         if (blocked != null) {
@@ -679,6 +729,7 @@ object VoiceLinkHub {
                 val result = com.example.carlauncher.data.SystemLiveWallpaper.stepSlideshow(appCtx, previous)
                 main.post {
                     if (!isTurnCurrent(speechId)) return@post
+                    if (result.changed) com.example.carlauncher.scene.SceneTips.manualSlide(previous)
                     Log.i(TAG, "本地切换壁纸 previous=$previous changed=${result.changed} sid=$speechId")
                     val receipt = VoiceIntent.Reply(result.message, if (result.changed) "ok" else "unsupported",
                         speakText = if (result.changed) null else result.message,
@@ -787,7 +838,7 @@ object VoiceLinkHub {
             readBack()
             return
         }
-        if (!navCue) {
+        if (!navCue && !reply.scene) {
             VoiceContext.remember(appCtx, turnEpoch, text, reply, cloud, places)
             main.removeCallbacks(expireHistory)
             expireHistory.run()
@@ -960,6 +1011,7 @@ object VoiceLinkHub {
      * 可重复调用。
      */
     fun cancel(ctx: Context, reason: String) {
+        SceneVoice.reset()
         VoiceContext.clear()
         main.removeCallbacks(expireHistory)
         NavPick.dismiss()

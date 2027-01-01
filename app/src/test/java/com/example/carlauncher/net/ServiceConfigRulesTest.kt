@@ -10,6 +10,15 @@ import org.junit.Test
 
 class ServiceConfigRulesTest {
     @Test
+    fun quickConnectAcceptsOnlyASecureRoot() {
+        assertEquals("https://cloud.example.com", ServiceConfigRules.quickBase(" Cloud.Example.com:443/ "))
+        assertEquals("https://cloud.example:9443", ServiceConfigRules.quickBase("https://cloud.example:9443/"))
+        for (bad in listOf("", "http://cloud.example", "https://u:p@c.test", "a.test?token=1",
+            "a.test/path", "a.test:65536", "a.test:0", "ftp://a.test", "a.test#frag", "a.test/.."))
+            assertNull(bad, ServiceConfigRules.quickBase(bad))
+    }
+
+    @Test
     fun tokenIsScopedToTheSelectedSecureService() {
         val c = ServiceConfigWire.Resolved(voiceBase = "https://voice.example", contentBase = "https://cdn.example:9443", voiceToken = "sample")
         assertEquals("sample", ServiceConfigWire.tokenFor(c, "wss://VOICE.example:443/asr"))

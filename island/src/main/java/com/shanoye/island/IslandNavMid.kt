@@ -149,10 +149,12 @@ internal fun NavMidPanel(
                 val narrow = maxWidth < 425.dp
                 val arrow = if (narrow || short) 36.dp else if (primary.length > 12) 44.dp else 52.dp
                 val signalSize = minOf(if (narrow) 62.dp else 80.dp, maxHeight)
-                val laneW = minOf(PanelLayout.navMidLaneWidthDp(lanes.size).dp,
-                    maxWidth * (if (lightSec != null) .36f else .46f))
+                val hasArrow = nav.active && turnActionLabel(nav.turnIcon).isNotBlank()
+                val laneW = PanelLayout.guidanceLaneWidth(maxWidth.value, lanes.size,
+                    arrow = if (hasArrow) arrow.value else 0f,
+                    signal = if (lightSec != null) signalSize.value else 0f).dp
                 Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                    if (nav.active && (!narrow || lanes.isEmpty() || lightSec == null)) {
+                    if (hasArrow) {
                         TurnArrowGlyph(code = nav.turnIcon, tint = skin.text,
                             modifier = Modifier.size(arrow).semantics { contentDescription = arrowDesc })
                         Spacer(Modifier.width(8.dp))
@@ -173,7 +175,7 @@ internal fun NavMidPanel(
                                 overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    if (lanes.isNotEmpty()) {
+                    if (laneW > 0.dp) {
                         Spacer(Modifier.width(8.dp))
                         Column(Modifier.width(laneW), horizontalAlignment = Alignment.CenterHorizontally) {
                             MidLaneBlock(lanes, laneW.value, skin.text, accent, Modifier.fillMaxWidth().height(if (short) 42.dp else 55.dp))
@@ -320,10 +322,10 @@ private fun MidLaneBlock(lanes: List<IslandLane>, blockWidthDp: Float, ink: Colo
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         lanes.forEach { lane ->
             val advised = lane.advised && laneDirs(lane.icon).isNotEmpty()
-            val tint = if (advised) accent else ink.copy(alpha = .56f)
+            val tint = if (advised) Color.White else ink.copy(alpha = .65f)
             Box(Modifier.weight(1f).fillMaxHeight().padding(horizontal = if (slot > 22f) 1.5.dp else .5.dp)
                 .clip(RoundedCornerShape(9.dp))
-                .background(if (advised) accent.copy(alpha = .16f) else ink.copy(alpha = .055f)),
+                .background(if (advised) Color(0xFF266CDB) else ink.copy(alpha = .07f)),
                 contentAlignment = Alignment.Center) {
                 when (lane.icon) {
                     21, 23 -> Text(if (lane.icon == 21) "公交" else "可变", color = tint,
@@ -332,7 +334,7 @@ private fun MidLaneBlock(lanes: List<IslandLane>, blockWidthDp: Float, ink: Colo
                         modifier = Modifier.size(minOf(36f, slot * .88f).dp))
                 }
                 if (advised) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp)
-                    .fillMaxWidth(.5f).height(2.dp).background(accent, RoundedCornerShape(50)))
+                    .fillMaxWidth(.5f).height(2.dp).background(Color.White, RoundedCornerShape(50)))
             }
         }
     }

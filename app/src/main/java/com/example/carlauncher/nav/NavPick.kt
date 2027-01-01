@@ -113,6 +113,7 @@ object NavPick {
     val pages get() = (items.size + PAGE_SIZE - 1) / PAGE_SIZE
 
     fun begin(ctx: Context, keyword: String) {
+        com.example.carlauncher.scene.SceneHabits.cancel()
         app = ctx.applicationContext
         dismiss()
         query = keyword.trim().take(80)

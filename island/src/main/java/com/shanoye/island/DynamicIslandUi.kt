@@ -1,5 +1,6 @@
 package com.shanoye.island
 
+import com.shanoye.uikit.DrivingSamples
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -347,9 +348,34 @@ internal fun DynamicIslandContentBody(
     // 平时 150ms 轻量检查；息屏或没有活跃路况数据时协程自然结束，不产生常驻开销。
     var trafficTick by remember { mutableIntStateOf(0) }
     val trafficNow = remember(
-        trafficTick, nav.trafficColor, nav.trafficSeconds, nav.trafficUpdatedAt,
+        trafficTick, nav.measurementAt, screenOn, nav.trafficColor, nav.trafficSeconds, nav.trafficUpdatedAt,
         nav.trafficCongestion, nav.trafficRoadUpdatedAt, nav.remainTrafficLights, nav.trafficWaitRound
     ) { System.currentTimeMillis() }
+    // 主机断更时也准时撤下读数。只在到期点唤醒，不额外常驻轮询。
+    LaunchedEffect(screenOn, nav.measurementAt) {
+        if (!screenOn) return@LaunchedEffect
+        val at = nav.measurementAt
+        if (!DrivingSamples.fresh(at, System.currentTimeMillis(), DrivingSamples.ROAD_MS)) return@LaunchedEffect
+        for (limit in listOf(DrivingSamples.SPEED_MS, DrivingSamples.ROAD_MS)) {
+            val wait = at + limit - System.currentTimeMillis()
+            if (wait > 0L) {
+                delay(wait)
+                trafficTick++
+            }
+        }
+    }
+    val car = state.car
+    val until = car.speedUntilMs.takeIf { it > 0L } ?: car.validUntilMs
+    var speedExpired by remember(screenOn, until) {
+        mutableStateOf(until > 0L && SystemClock.elapsedRealtime() >= until)
+    }
+    LaunchedEffect(screenOn, until, car.speedKph != null) {
+        if (screenOn && until > 0L && car.speedKph != null && !speedExpired) {
+            delay((until - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+            speedExpired = true
+        }
+    }
+    val liveCarSpeed = if (speedExpired) null else car.freshSpeed(SystemClock.elapsedRealtime())
     // 隐藏中间态资格：仅高德在后台且仍有导航/巡航数据时成立（平时无法主动进入）；
     // 导航应用全屏显示时不出现中间态
     val navMidEligible = NavMidLogic.eligible(nav, trafficNow, state.fullscreen, state.launcherSettings)
@@ -372,7 +398,8 @@ internal fun DynamicIslandContentBody(
     }
 
     // 插件自己的偏好：点快捷操作立即生效，同时每秒跟设置页保持一致（不依赖时钟重组）
-    var lyricsOn by remember { mutableStateOf(Prefs.lyrics(ctx)) }
+    var lyricsPref by remember { mutableStateOf(Prefs.lyrics(ctx)) }
+    val lyricsOn = nav.showLyrics(lyricsPref, Prefs.lyricsEditedAt.longValue)
     var lyricsTransOn by remember { mutableStateOf(Prefs.lyricsTranslation(ctx)) }
     var pluginEventsOn by remember { mutableStateOf(Prefs.pluginEvents(ctx)) }
     var mutedPlugins by remember { mutableStateOf(Prefs.mutedPlugins(ctx)) }
@@ -408,7 +435,7 @@ internal fun DynamicIslandContentBody(
         val slotOn = Prefs.pinnedSlot(ctx)
         if (slotOn != pinnedSlotOn) pinnedSlotOn = slotOn
         val l = Prefs.lyrics(ctx)
-        if (l != lyricsOn) lyricsOn = l
+        if (l != lyricsPref) lyricsPref = l
         val lt = Prefs.lyricsTranslation(ctx)
         if (lt != lyricsTransOn) lyricsTransOn = lt
         val p = Prefs.pluginEvents(ctx)
@@ -1252,7 +1279,7 @@ internal fun DynamicIslandContentBody(
         secondaryText = NavMidLogic.secondaryText(nav, trafficNow)
     ).dp
     val navDetailed = navDetail == Prefs.NAV_DETAIL_FULL &&
-        NavMidLogic.detailInfo(nav, trafficNow, state.car.speedKph).hasAny
+        NavMidLogic.detailInfo(nav, trafficNow, liveCarSpeed).hasAny
     val midPanelH = PanelLayout.navMidHeightDp(screenHdp, detailed = navDetailed).dp
     val expandedMaxH = PanelLayout.maxExpandedHeightDp(screenHdp)
     val expandedBaseH = PanelLayout.baseExpandedHeightDp(screenHdp).dp
@@ -1784,7 +1811,7 @@ internal fun DynamicIslandContentBody(
                         onCollapse = collapseMid,
                         onTouch = bumpTouch,
                         modifier = Modifier.fillMaxSize(),
-                        carSpeedKph = state.car.speedKph,
+                        carSpeedKph = liveCarSpeed,
                         voiceLine = if (nav.active && !sidePick) VoicePriority.line(voice) else "",
                         listening = voice.phase == "listening" && voice.micReady,
                         level = voice.level,
@@ -1889,7 +1916,7 @@ internal fun DynamicIslandContentBody(
                                 },
                                 onToggleLyrics = {
                                     val v = !lyricsOn
-                                    lyricsOn = v
+                                    lyricsPref = v
                                     Prefs.setLyrics(ctx, v)
                                     touchSeq++
                                 },

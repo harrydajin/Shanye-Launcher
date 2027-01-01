@@ -26,4 +26,6 @@ target_include_directories(speexaec PRIVATE
         ${SPEEXDSP}/libspeexdsp)
 
 target_compile_options(speexaec PRIVATE -O3 -ffast-math)
+# Allow loading our AEC bridge on 16 KiB-page devices with older NDKs.
+target_link_options(speexaec PRIVATE "-Wl,-z,max-page-size=16384")
 target_link_libraries(speexaec log)

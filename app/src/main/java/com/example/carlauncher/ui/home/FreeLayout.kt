@@ -348,7 +348,11 @@ object FreeLayouts {
             val nums = parts[0].split(",").mapNotNull { it.trim().toFloatOrNull() }
             if (nums.size != 4) return@forEach
             val items = if (parts.size > 1) {
-                parts[1].split(",").map { it.trim() }
+                val keys = parts[1].split(",").map { it.trim() }
+                // 旧测试版的驾驶卡被移除。只有它的容器也一并略过，避免回填默认卡片。
+                if ((key == ROW || key == COL) && keys.any { it == "drive" } &&
+                    keys.all { it == "drive" || it.isBlank() }) return@forEach
+                keys
                     .filter {
                         it.isNotEmpty() && (SCROLL_ITEMS.contains(it) ||
                             com.example.carlauncher.plugin.PluginProtocol.isPluginKey(it))

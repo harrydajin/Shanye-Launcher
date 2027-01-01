@@ -60,6 +60,12 @@ internal fun SettingsShortcuts(query: String, open: (Int, Int, String) -> Unit) 
     Text(if (query.isBlank()) "常用设置" else "搜索结果 · " + items.size, color = t.textPrimary,
         fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
     Spacer(Modifier.height(14.dp))
+    val sceneOffer = if (query.isBlank() && !com.example.carlauncher.scene.SceneAssistant.isPaused())
+        com.example.carlauncher.scene.SceneTips.current else null
+    sceneOffer?.let {
+        SceneOffer(it)
+        Spacer(Modifier.height(12.dp))
+    }
     if (items.isEmpty()) Text("没有匹配的设置，可试试“壁纸”“语音”或“底栏”", color = t.textSecondary, fontSize = 15.sp)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val count = if (maxWidth >= 574.dp) 2 else 1
@@ -76,13 +82,17 @@ internal fun SettingsShortcuts(query: String, open: (Int, Int, String) -> Unit) 
                                 2 -> Icons.Rounded.MusicNote
                                 else -> Icons.Rounded.Apps
                             }
-                            4 -> if (e.sub == 1) Icons.Rounded.Mic else Icons.Rounded.Settings
+                            4 -> when {
+                                e.name == "场景助手" -> Icons.Rounded.Bolt
+                                e.sub == 1 -> Icons.Rounded.Mic
+                                else -> Icons.Rounded.Settings
+                            }
                             5 -> Icons.Rounded.Extension
                             else -> Icons.Rounded.Info
                         }
                         Row(Modifier.weight(1f).clip(RoundedCornerShape(17.dp)).background(t.surface)
                             .clickable { focus.clearFocus(); open(e.tab, e.sub, e.name) }
-                            .heightIn(min = 92.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+                            .heightIn(min = if (sceneOffer == null) 92.dp else 74.dp).padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(t.accentSoft),
                                 contentAlignment = Alignment.Center) {

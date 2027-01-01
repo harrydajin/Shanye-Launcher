@@ -43,6 +43,17 @@ data class ResolvedServices(
  * 纯逻辑规则，不依赖 Android，便于 JVM 单测覆盖。
  */
 object ServiceConfigRules {
+    /** 快速连接只接收站点根地址，分路径部署仍使用高级设置。 */
+    fun quickBase(input: String): String? {
+        val raw = input.trim()
+        if (raw.isEmpty() || raw.length > 180) return null
+        val url = if ("://" in raw) raw else "https://$raw"
+        val base = ServiceConfigWire.normalizeBase(url)
+        if (base.isEmpty() || !ServiceConfigWire.validSelfHostedRoots(base)) return null
+        val uri = java.net.URI(base)
+        if (!uri.rawPath.isNullOrEmpty()) return null
+        return "https://" + uri.host.lowercase() + if (uri.port in listOf(-1, 443)) "" else ":${uri.port}"
+    }
 
 
     fun resolve(settings: ServiceSettings): ResolvedServices {
@@ -59,6 +70,19 @@ object ServiceConfigRules {
     }
 
     fun sameHttpsOrigin(base: String, target: String) = ServiceConfigWire.sameHttpsOrigin(base, target)
+
+    fun toolsBase(services: ResolvedServices): String {
+        if (services.mode != ServiceMode.CUSTOM) return ""
+        val root = services.releaseBase.ifBlank { services.contentBase }.ifBlank { services.voiceBase }
+        return if (root.isBlank()) "" else "$root/car/tools"
+    }
+
+    fun toolTokenAllowed(base: String, target: String): Boolean {
+        if (!sameHttpsOrigin(base, target)) return false
+        val prefix = java.net.URI(base).rawPath.trimEnd('/') + "/"
+        val path = java.net.URI(target).rawPath
+        return path.startsWith(prefix) && '%' !in path && path == java.net.URI(target).normalize().rawPath
+    }
 
     fun validateDrafts(voice: String, content: String, geo: String, release: String): Boolean =
         ServiceConfigWire.validSelfHostedRoots(voice, content, geo, release)

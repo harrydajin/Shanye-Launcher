@@ -26,6 +26,30 @@ object AmapStatusRules {
         else -> raw
     }
 
+    /** 优先保留高德的历史拼法，兼容正常拼法。 */
+    fun roundaboutExit(legacy: Int, alternate: Int): Int =
+        legacy.takeIf { it in 1..20 } ?: alternate.takeIf { it in 1..20 } ?: -1
+
+    fun turnIcon(prev: NavState, icon: Int, road: String, destination: String): Int = when {
+        icon > 0 -> icon
+        !prev.active || prev.demo -> 0
+        road.isNotBlank() && prev.turnRoad.isNotBlank() && road != prev.turnRoad -> 0
+        destination.isNotBlank() && prev.destination.isNotBlank() && destination != prev.destination -> 0
+        else -> prev.turnIcon
+    }
+
+    /** 同一出口的稀疏帧可能只给剩余距离。换路、重算、出口信息不可靠时不猜。 */
+    fun exitForTurn(
+        prev: NavState, icon: Int, exit: Int, road: String, distance: Int, destination: String
+    ): Int = when {
+        icon != 10 -> -1
+        exit in 1..20 -> exit
+        !prev.active || prev.demo || prev.turnIcon != 10 || prev.roundaboutNum !in 1..20 -> -1
+        road.isBlank() || road != prev.turnRoad || distance !in 0..prev.turnDistanceM -> -1
+        destination.isNotBlank() && prev.destination.isNotBlank() && destination != prev.destination -> -1
+        else -> prev.roundaboutNum
+    }
+
     fun lanesVisible(state: NavState, nowMs: Long): Boolean {
         if (state.lanes.isEmpty() || state.lanesAt <= 0L) return false
         val age = nowMs - state.lanesAt

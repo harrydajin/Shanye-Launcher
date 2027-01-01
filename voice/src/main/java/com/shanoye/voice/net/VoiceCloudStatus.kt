@@ -107,7 +107,7 @@ object VoiceCloudStatus {
         var conn: HttpURLConnection? = null
         return try {
             val url = URL(urlText)
-            if (url.protocol != "http" && url.protocol != "https") {
+            if (url.protocol != "https") {
                 return Snapshot(false, "云端服务地址协议不支持", emptyList(), "")
             }
             conn = (url.openConnection() as HttpURLConnection).apply {
@@ -122,12 +122,13 @@ object VoiceCloudStatus {
                     setRequestProperty("X-CarCloud-Token", it)
                 }
             }
+            com.example.carshared.LocalServiceTls.configure(ctx, conn)
             conn.outputStream.use { it.write("{}".toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val text = stream?.let { BufferedInputStream(it).use { s -> s.readBytes().toString(Charsets.UTF_8) } }.orEmpty()
             if (code == 401 || code == 403) {
-                return Snapshot(false, "登录已失效，请重新登录账号", emptyList(), "")
+                return Snapshot(false, com.example.carshared.ServiceConfigWire.rejection(code), emptyList(), "")
             }
             if (code !in 200..299) {
                 return Snapshot(false, errorFromBody(text).ifBlank { "云端状态查询失败（HTTP $code）" }, emptyList(), "")

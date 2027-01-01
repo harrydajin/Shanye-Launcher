@@ -11,5 +11,8 @@ class VoicePackageLimitTest {
         assertEquals(standard, ToolInstaller.maxToolBytes(voice.copy(pkg = "other")))
         assertEquals(standard, ToolInstaller.maxToolBytes(voice.copy(id = "other")))
         assertEquals(standard, ToolInstaller.maxToolBytes(requireNotNull(ToolInstaller.tool("wallpaper"))))
+        assertEquals(2 * standard, ToolInstaller.maxToolBytes(ToolInstaller.migration))
+        assertEquals(standard, ToolInstaller.maxToolBytes(ToolInstaller.migration.copy(pkg = "other")))
+        assertEquals(null, ToolInstaller.tool("migration"))
     }
 }

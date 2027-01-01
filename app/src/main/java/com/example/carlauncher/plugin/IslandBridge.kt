@@ -1,5 +1,6 @@
 package com.example.carlauncher.plugin
 
+import com.shanoye.uikit.DrivingSamples
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothProfile
@@ -267,6 +268,8 @@ object IslandBridge {
 
     /** 灵动岛是否在线；在线时语音/导航相关浮层统一收进灵动岛 */
     fun isIslandOnline(): Boolean = active && _pluginActive.value
+    internal fun supportsTripLyrics() = isIslandOnline() && canSendToPeer() &&
+        dispatch.supports(IslandWireProtocol.CAP_TRIP_LYRICS)
 
     /** 订阅状态可能滞后到 15 秒才超时；语音拉起面板前用 4.5 秒心跳新鲜度判断进程是否真的活着 */
     private fun isIslandHeartbeatFresh(now: Long = SystemClock.uptimeMillis()): Boolean =
@@ -274,6 +277,8 @@ object IslandBridge {
 
     /** 灵动岛进程当前是否确认在线；备用面板据此判断是否切回自己的面板 */
     fun isIslandAlive(): Boolean = isIslandHeartbeatFresh()
+    internal fun readyForTip() = AppPanes.desktopVisible && !launcherSettings && isIslandAlive() && dispatch.peerCompatible &&
+        dispatch.supports(IslandWireProtocol.CAP_BUBBLE)
 
     /** 在某次拉起尝试之后是否真的收到了灵动岛的新心跳（用于排除强停前残留的旧心跳） */
     fun hasHeartbeatSince(ts: Long): Boolean =
@@ -335,8 +340,8 @@ object IslandBridge {
         }.onFailure { Log.w(TAG, "灵动岛控制发送失败", it) }.getOrNull()
     }
 
-    @Volatile private var lastVerbAck: Pair<Long, Boolean>? = null
-    fun verbResult(id: Long): Boolean? = lastVerbAck?.takeIf { it.first == id }?.second
+    private val verbAcks = IslandVerbAcks()
+    fun verbResult(id: Long): Boolean? = verbAcks.result(id)
 
     /**
      * 给灵动岛推一条气泡提示（收起胶囊下方展示，自动消失，可手动关闭）。
@@ -765,7 +770,17 @@ object IslandBridge {
         })
 
         // 车况摘要：灵动岛据此进入行驶精简模式（减少动画、放大触控区），不重复传整份插件卡片
-        root.put("car", IslandScenePolicy.from(BuiltinPlugin.currentVehicle()).toJson())
+        val vehicle = BuiltinPlugin.currentVehicle()
+        val car = IslandScenePolicy.from(vehicle).toJson()
+        if (vehicle?.speedKph != null) {
+            val at = vehicle.speedAtMs.takeIf { it > 0L } ?: vehicle.receivedAtMs
+            if (nav.demo || !DrivingSamples.fresh(at, android.os.SystemClock.elapsedRealtime(), DrivingSamples.SPEED_MS)) {
+                car.remove("speedKph")
+            } else {
+                car.put("speedUntilMs", at + DrivingSamples.SPEED_MS)
+            }
+        }
+        root.put("car", car)
 
         // 音量 / 亮度 / WLAN / 蓝牙实时状态：1.5 秒轮询一次并缓存，避免每跳都跨系统服务查询
         val nowElapsed = SystemClock.elapsedRealtime()
@@ -808,6 +823,10 @@ object IslandBridge {
         val trafficRoad = traffic.road.takeIf { it.fresh(trafficNow) }
         root.put("nav", JSONObject().apply {
             put("active", nav.active)
+            if (nav.active && !nav.demo && supportsTripLyrics()) {
+                val since = com.example.carlauncher.scene.SceneAssistant.quietLyricsSince
+                if (since > 0L) put("quietLyricsSince", since)
+            }
             put("ending", com.example.carlauncher.nav.AmapStatus.ending())
             put("cruising", nav.cruising)
             put("destination", nav.destination)
@@ -824,13 +843,17 @@ object IslandBridge {
             put("routeAllSeconds", nav.routeAllSeconds)
             put("road", nav.road)
             put("remaining", if (nav.active) NavText.remaining(nav) else "")
-            // 高德 10001 的车速/限速/电子眼：导航与巡航都透传，结束/超时后由主机清空
             val driving = nav.active || nav.cruising
-            put("limitedSpeed", if (driving) nav.limitedSpeed else -1)
-            put("curSpeed", if (driving) nav.curSpeed else -1)
-            put("cameraDist", if (driving) nav.cameraDist else -1)
-            put("cameraSpeed", if (driving) nav.cameraSpeed else -1)
-            put("cameraType", if (driving) nav.cameraType else -1)
+            // 60021 只更新巡航路名，不能用它刷新 10001 读数的有效期。
+            val sampled = if (nav.demo) nav.lastFrameAt else nav.measurementAt
+            val roadFresh = driving && DrivingSamples.fresh(sampled, trafficNow, DrivingSamples.ROAD_MS)
+            val speedFresh = driving && DrivingSamples.fresh(sampled, trafficNow, DrivingSamples.SPEED_MS)
+            if (roadFresh) put("measurementAt", sampled)
+            put("limitedSpeed", if (roadFresh) nav.limitedSpeed else -1)
+            put("curSpeed", if (speedFresh) nav.curSpeed else -1)
+            put("cameraDist", if (roadFresh) nav.cameraDist else -1)
+            put("cameraSpeed", if (roadFresh) nav.cameraSpeed else -1)
+            put("cameraType", if (roadFresh) nav.cameraType else -1)
             val lanesArr = JSONArray()
             val lanesFresh = driving &&
                 com.example.carlauncher.nav.AmapStatusRules.lanesVisible(nav, System.currentTimeMillis())
@@ -1183,7 +1206,7 @@ object IslandBridge {
         when (intent.getStringExtra("cmd")) {
             "verbAck" -> {
                 val id = intent.getLongExtra("requestId", 0L)
-                if (id > (lastVerbAck?.first ?: 0L)) lastVerbAck = id to intent.getBooleanExtra("ok", false)
+                verbAcks.record(id, intent.getBooleanExtra("ok", false))
             }
             "toggle" -> MediaRepo.toggle(app)
             "next" -> MediaRepo.next(app)
@@ -1246,22 +1269,24 @@ object IslandBridge {
     private fun switchMusicSource(app: Context, pkg: String) {
         Log.i(TAG, "切换音源 -> $pkg")
         if (pkg == UsbPlayer.PKG) {
-            MediaRepo.noteSourceSwitch(pkg)
+            val action = MediaRepo.noteSourceSwitch(pkg)
             scope.launch {
                 runCatching {
                     // 先掐掉外面那一路，避免两路声音叠在一起；再接着上次听到的位置放
-                    MediaRepo.pauseOthers(app)
+                    MediaRepo.pauseOthers(app, action)
                     val list = withContext(Dispatchers.IO) { UsbStorage.trackList(app) }
-                    if (list.isNotEmpty()) UsbPlayer.resume(app, list)
+                    if (list.isNotEmpty() && action == MediaRepo.playbackAction()) UsbPlayer.resume(app, list)
                 }.onFailure { Log.w(TAG, "切换到 U 盘音源失败", it) }
                 runCatching { pushState(app) }
             }
             return
         }
+        val action = MediaRepo.userAction()
         scope.launch {
             val target = withContext(Dispatchers.IO) {
                 MusicEngine.installed(app).firstOrNull { it.pkg == pkg }
             }
+            if (action != MediaRepo.playbackAction()) return@launch
             if (target == null) {
                 Log.w(TAG, "切换音源失败：未找到 $pkg")
                 return@launch
@@ -1473,6 +1498,17 @@ private object BtLink {
         runCatching { update() }
         return name
     }
+}
+
+/** Voice and scene requests can overlap. Preserve the first reply to each recent request. */
+internal class IslandVerbAcks {
+    private val replies = linkedMapOf<Long, Boolean>()
+    @Synchronized fun record(id: Long, ok: Boolean) {
+        if (id <= 0L || id in replies) return
+        replies[id] = ok
+        if (replies.size > 32) replies.remove(replies.keys.first())
+    }
+    @Synchronized fun result(id: Long) = replies[id]
 }
 
 /** 桌面清单里注册的桥梁入口：接收灵动岛插件的心跳与操作命令 */

@@ -170,14 +170,19 @@ object MusicEngine {
         return apps.firstOrNull { it.pkg == Prefs.getMusicApp(ctx) } ?: apps.first()
     }
 
-    /** 先跟随媒体卡；卡片还没有音源时先检查播放会话，再回退到用户的默认音源。 */
+    /** 用户刚切源时优先跟随选择，随后以实际播放会话为准，暂停后保留媒体卡。 */
     fun currentSource(ctx: Context): MusicApp? {
         val apps = installed(ctx)
         if (apps.isEmpty()) return null
-        val mediaPkg = com.example.carlauncher.data.MediaRepo.state.value.pkg
-        apps.firstOrNull { it.pkg == mediaPkg }?.let { return it }
+        val repo = com.example.carlauncher.data.MediaRepo
+        val selected = repo.recentSource()
+        apps.firstOrNull { it.pkg == selected }?.let { return it }
+        val media = repo.state.value
+        val card = apps.firstOrNull { it.pkg == media.pkg }
+        if (card != null && media.isPlaying) return card
         val playing = playingPackage(ctx)
         return apps.firstOrNull { it.pkg == playing }
+            ?: card
             ?: apps.firstOrNull { it.pkg == Prefs.getMusicApp(ctx) }
             ?: apps.first()
     }
@@ -253,7 +258,7 @@ object MusicEngine {
             )
             @Suppress("DEPRECATION")
             msm.getActiveSessions(cn).firstOrNull {
-                it.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING
+                MusicSessions.eligible(it.packageName) && it.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING
             }?.packageName
         }.getOrNull()
 

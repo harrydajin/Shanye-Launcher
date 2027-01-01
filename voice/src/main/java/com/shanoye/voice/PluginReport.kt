@@ -166,6 +166,8 @@ object PluginReport {
         runCatching {
             val i = Intent(ACTION).setPackage(LAUNCHER_PKG)
             extras.forEach { (k, v) -> i.putExtra(k, v) }
+            // 只确认当前服务已创建。插件进程存在或缓存的“待命”不能代表服务已启动。
+            i.putExtra("wake_service_alive", WakeService.isAlive())
             ctx.sendBroadcast(i)
         }.onFailure { Log.w(TAG, "插件广播失败", it) }
     }

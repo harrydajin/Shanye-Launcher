@@ -18,20 +18,23 @@ object ApkVerify {
     /**
      * 校验下载好的更新包。
      *
-     * @param expectedVersionCode 版本清单里声明的 versionCode（<=0 表示不核对）
+     * 自建清单匹配 versionCode。GitHub 校验清单匹配文件名中的 versionName。
+     * 两条路径都要求 APK 内的 versionCode 严格递增。
      * @return null = 通过；否则是给用户看的中文失败原因
      */
-    fun verifyUpdateApk(ctx: Context, apk: File, expectedVersionCode: Int): String? {
+    fun verifyUpdateApk(ctx: Context, apk: File, expectedVersionCode: Int, githubVersion: String? = null): String? {
         if (!apk.isFile || apk.length() <= 0L) return "安装包为空"
         val pm = ctx.packageManager
         val archive = archiveInfo(pm, apk.absolutePath) ?: return "安装包无法解析"
         if (archive.packageName != ctx.packageName) return "安装包包名与本应用不一致"
         val archiveCode = versionCodeOf(archive)
         val localCode = runCatching { versionCodeOf(installedInfo(pm, ctx.packageName)) }.getOrDefault(0L)
-        if (expectedVersionCode > 0 && archiveCode != expectedVersionCode.toLong()) {
+        if (githubVersion != null) {
+            if (githubVersion.isBlank() || archive.versionName != githubVersion) return "桌面版本与 GitHub 清单不一致"
+        } else if (expectedVersionCode <= 0 || archiveCode != expectedVersionCode.toLong()) {
             return "安装包版本（$archiveCode）与更新清单（$expectedVersionCode）不一致"
         }
-        if (localCode > 0L && archiveCode <= localCode) return "安装包版本不高于当前版本"
+        if (localCode <= 0L || archiveCode <= localCode) return "安装包版本不高于当前版本"
         val localCerts = certDigests(installedInfo(pm, ctx.packageName))
         val archiveCerts = certDigests(archive)
         if (localCerts.isEmpty() || archiveCerts.isEmpty()) return "读取签名证书失败"
@@ -57,20 +60,23 @@ object ApkVerify {
         apk: File,
         expectedPackage: String,
         expectedVersionCode: Int,
+        githubVersion: String? = null,
     ): String? {
         if (expectedPackage.isBlank()) return "工具清单缺少包名"
-        if (expectedVersionCode <= 0) return "工具清单缺少有效的版本号"
+        if (githubVersion == null && expectedVersionCode <= 0) return "工具清单缺少有效的版本号"
         if (!apk.isFile || apk.length() <= 0L) return "安装包为空"
         val pm = ctx.packageManager
         val archive = archiveInfo(pm, apk.absolutePath) ?: return "安装包无法解析"
         if (archive.packageName != expectedPackage) return "安装包包名与工具清单不一致"
         val archiveCode = versionCodeOf(archive)
-        if (archiveCode != expectedVersionCode.toLong()) {
+        if (githubVersion != null) {
+            if (githubVersion.isBlank() || archive.versionName != githubVersion) return "工具版本与 GitHub 清单不一致"
+        } else if (archiveCode != expectedVersionCode.toLong()) {
             return "安装包版本（$archiveCode）与工具清单（$expectedVersionCode）不一致"
         }
         val localInfo = installedInfo(pm, expectedPackage)
         val localCode = versionCodeOf(localInfo)
-        if (localCode > 0L && archiveCode <= localCode) return "安装包版本不高于已安装版本"
+        if (archiveCode <= localCode) return "安装包版本不高于已安装版本"
         val anchorCerts = if (localInfo != null) {
             certDigests(localInfo)
         } else {
@@ -112,6 +118,11 @@ object ApkVerify {
             @Suppress("DEPRECATION")
             pi.versionCode.toLong()
         }
+    }
+
+    internal fun trustedToolSigners(ctx: Context, pkg: String): Set<String> {
+        val pm = ctx.packageManager
+        return certDigests(installedInfo(pm, pkg) ?: installedInfo(pm, ctx.packageName))
     }
 
     private fun certDigests(pi: PackageInfo?): Set<String> {

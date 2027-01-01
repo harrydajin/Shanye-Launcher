@@ -5,6 +5,7 @@ import argparse
 import getpass
 import hashlib
 import io
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -22,7 +23,7 @@ import urllib.parse
 import urllib.request
 import zipfile
 
-VERSION = "1.2"
+VERSION = "1.4"
 AI_URL = "https://api.deepseek.com/chat/completions"
 AI_MODEL = "deepseek-flash"
 VOICE_MODEL = "qwen-audio-3.1-tts-flash"
@@ -38,7 +39,7 @@ APPS = {"app": "com.example.carlauncher", "voice": "com.shanoye.voice",
         "island": "com.shanoye.island", "wallpaper": "com.example.carwallpaper",
         "obdbridge": "com.shanoye.obdbridge"}
 DEFAULTS = dict.fromkeys(KEYS + EXTRAS, "")
-DEFAULTS.update(TTS_PROVIDER="xfyun", TOKEN_AI_DAILY_LIMIT="100",
+DEFAULTS.update(CARCLOUD_REQUIRE_TOKEN="1", TTS_PROVIDER="xfyun", TOKEN_AI_DAILY_LIMIT="100",
                 TOKEN_ASR_DAILY_LIMIT="300", TOKEN_TTS_DAILY_LIMIT="200", AI_THINKING_MODE="")
 LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 CODE = re.compile(r"[a-zA-Z0-9_.:-]{1,128}")
@@ -66,6 +67,15 @@ def domain_name(value):
     return raw
 
 
+def target_name(value):
+    """Only an explicitly enrolled, existing gateway may use a literal IP."""
+    raw = value.strip().lower().removeprefix("https://").removesuffix("/").removesuffix(":443")
+    try:
+        return str(ipaddress.IPv4Address(raw))
+    except ValueError:
+        return domain_name(value)
+
+
 def endpoint(value):
     try:
         u = urllib.parse.urlsplit(value)
@@ -85,14 +95,18 @@ def checked_value(raw):
     return raw
 
 
-def configure(request, previous=None):
+def configure(request, previous=None, *, gateway=False):
     """Keys omitted during an upgrade retain the previous value, never change origin silently."""
-    host = domain_name(request["domain"])
+    host = (target_name if gateway else domain_name)(request["domain"])
     cfg = dict(DEFAULTS)
     if previous:
         require(previous.get("CARCLOUD_DOMAIN") == host, "此目录已管理另一个域名。请使用原域名或新的独立服务器。")
         cfg.update({k: previous[k] for k in DEFAULTS if k in previous})
     cfg["CARCLOUD_DOMAIN"] = host
+    if "require_login" in request:
+        require(type(request["require_login"]) is bool, "登录认证选项必须明确开启或关闭。")
+        cfg["CARCLOUD_REQUIRE_TOKEN"] = "1" if request["require_login"] else "0"
+    require(cfg["CARCLOUD_REQUIRE_TOKEN"] in ("0", "1"), "登录认证配置无效。")
     incoming = {k: checked_value(request.get(k, "")) for k in KEYS + EXTRAS}
     require(not any(incoming[k] for k in XF) or all(incoming[k] for k in XF),
             "讯飞需要同时填写 AppID、API Key 和 API Secret。")
@@ -164,9 +178,13 @@ def bundle(include_apps=False):
             for module, package in APPS.items():
                 folder = BASE.parents[1] / module / "build/outputs/apk/release"
                 meta = json.loads((folder / "output-metadata.json").read_text(encoding="utf-8"))
-                row = meta["elements"][0]
-                require(meta["applicationId"] == package and row["outputFile"] == module + "-release.apk",
+                allowed = {module + "-release.apk"}
+                if module == "voice":
+                    allowed.add("voice-universal-release.apk")
+                candidates = [r for r in meta["elements"] if r.get("outputFile") in allowed and not r.get("filters")]
+                require(meta["applicationId"] == package and len(candidates) == 1,
                         "发布包元数据与目标应用不匹配。")
+                row = candidates[0]
                 apk = folder / row["outputFile"]
                 data = apk.read_bytes()
                 index[module] = dict(versionCode=int(row["versionCode"]), versionName=row["versionName"],
@@ -230,15 +248,79 @@ store = TokenStore(os.environ['CARCLOUD_TOKEN_DB'])
 if store.list_accounts():
     print('existing')
 else:
-    store.create_account('driver', json.load(sys.stdin)['password'], name='Driver')
+    data = json.load(sys.stdin)
+    name = data.get('username', 'driver')
+    store.create_account(name, data['password'], name=name)
     print('created')
 """
-HEALTH_CODE = """import urllib.request,urllib.error,socket
+MANAGE_CODE = """import json,os,sys,sqlite3
+from token_store import TokenStore
+store = TokenStore(os.environ['CARCLOUD_TOKEN_DB'])
+data = json.load(sys.stdin)
+op, uid = data['op'], data.get('id')
 try:
-    urllib.request.urlopen('http://127.0.0.1:8896/auth/verify',timeout=2)
-    raise RuntimeError('anonymous access')
+    if op == 'create':
+        store.create_account(data['username'], data['password'], name=data['username'])
+    elif op != 'list':
+        if not uid or not store.get_account(uid):
+            raise ValueError()
+        if op == 'reset':
+            if not store.update_account(uid, password=data['password']):
+                raise ValueError()
+            store.revoke_sessions(uid, 'password reset')
+        elif op == 'logout':
+            store.revoke_sessions(uid, 'admin logout')
+        elif op == 'disable':
+            store.revoke(uid)
+        elif op == 'enable':
+            store.restore(uid)
+        else:
+            raise ValueError()
+    print(json.dumps([{k:a[k] for k in ('id','username','active_sessions','status')}
+                      for a in store.list_accounts()]))
+except (sqlite3.IntegrityError, ValueError):
+    print('null')
+"""
+
+
+def account_name(username):
+    require(isinstance(username, str) and re.fullmatch(r"[a-zA-Z0-9_.@-]{2,32}", username.strip()),
+            "账号应为 2 到 32 位，可使用英文、数字、下划线、点、@ 和短横线。")
+    return username.strip().lower()
+
+
+def account_input(username, password, confirm=None):
+    username = account_name(username)
+    require(isinstance(password, str) and 6 <= len(password) <= 128 and password.strip() == password
+            and password.isprintable(), "密码需要 6 到 128 个字符，首尾不能有空格。")
+    require(confirm is None or password == confirm, "两次密码不一致，请重新输入。")
+    return {"username": username, "password": password}
+
+
+def manage_accounts(request, execute):
+    op = request.get("op", "list")
+    require(op in ("list", "create", "reset", "logout", "disable", "enable"), "未知的账号操作。")
+    data = {"op": op}
+    if op not in ("list", "create"):
+        require(isinstance(request.get("id"), str) and request["id"], "请先选中账号。")
+        data["id"] = request["id"]
+    if op in ("create", "reset"):
+        data.update(account_input(request.get("username"), request.get("password")))
+    rows = json.loads(execute(MANAGE_CODE, json.dumps(data).encode()))
+    require(isinstance(rows, list), "账号已存在或状态有变化，请刷新列表后重试。")
+    return {"host": target_name(request["domain"]), "accounts": rows}
+
+
+HEALTH_CODE = """import urllib.request,urllib.error,socket,os,json
+required = os.environ.get('CARCLOUD_REQUIRE_TOKEN','1') != '0'
+try:
+    with urllib.request.urlopen('http://127.0.0.1:8896/auth/verify',timeout=2) as res:
+        evidence=json.load(res)
+        if required or evidence.get('auth_required') is not False or evidence.get('ok') is not True:
+            raise RuntimeError('authentication policy mismatch')
 except urllib.error.HTTPError as e:
-    assert e.code == 401
+    if not required or e.code != 401:
+        raise
 with urllib.request.urlopen('http://geo:8897/geo',timeout=2) as r:
     assert r.status == 200
 with socket.create_connection(('127.0.0.1',8898),timeout=2):
@@ -368,29 +450,55 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def check_https(host):
+def check_https(host, require_login=True):
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
     for path in ("/auth/verify", "/geo", "/car/version.json"):
         try:
-            with opener.open("https://" + host + path, timeout=5):
-                return "unsafe"
+            with opener.open("https://" + host + path, timeout=5) as reply:
+                if require_login is True:
+                    return "unsafe"
+                if path == "/auth/verify":
+                    policy = json.loads(reply.read(8192))
+                    if not isinstance(policy, dict) or policy.get("ok") is not True or policy.get("auth_required") is not False:
+                        return "mismatch"
+                    require_login = False
         except urllib.error.HTTPError as exc:
             exc.close()
+            if path == "/auth/verify" and require_login is None and exc.code == 401:
+                require_login = True
+            if not require_login:
+                if exc.code == 404 and path == "/car/version.json":
+                    continue
+                return "mismatch" if exc.code in (401, 403) else "pending"
             if exc.code != 401:
                 return "pending"
         except (OSError, ValueError):
             return "pending"
-    return "ready"
+    return "ready" if require_login else "direct"
 
 
 def deploy(request, root=None):
     import fcntl
     root = root or ROOT
-    host = domain_name(request["domain"])
+    host = target_name(request["domain"])
+    if re.fullmatch(r"[0-9.]+", host):
+        # Existing IP-only gateways keep their own TLS and process supervisor.
+        # This adapter is installed by the server owner, never sent by a client.
+        import runpy
+        adapter = root / "gateway.py"
+        require(all(not p.is_symlink() and p.exists() and p.stat().st_uid == os.geteuid()
+                    and not (p.stat().st_mode & 0o022) for p in (root, root / MARKER, adapter))
+                and (root / MARKER).read_text().strip() == host,
+                "新部署请使用域名。IP 仅适用于已由管理员接入向导的现有网关。")
+        return runpy.run_path(str(adapter))["dispatch"](request, root, sys.modules[__name__])
     preflight(root, host)
     if request.get("action") == "preflight":
-        return {"status": "checked", "host": host, "existing": (root / "current").exists()}
-    require(request.get("action") == "install", "未知的部署操作。")
+        previous = active_stage(root) if (root / "current").exists() else None
+        return {"status": "checked", "host": host, "existing": previous is not None,
+                "require_login": read_previous(previous).get("CARCLOUD_REQUIRE_TOKEN") != "0"}
+    require(request.get("action") in ("install", "accounts"), "未知的部署操作。")
+    if request["action"] == "accounts":
+        require((root / "current").is_file(), "尚未部署，请先完成服务器配置。")
     if not root.exists():
         root.mkdir(mode=0o700)
         write_private(root / MARKER, host.encode())
@@ -399,6 +507,10 @@ def deploy(request, root=None):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise BuildError("这台服务器已有部署在运行，请稍后重试。") from None
+        if request["action"] == "accounts":
+            stage = active_stage(root)
+            return manage_accounts(request, lambda code, body: compose(
+                stage, "exec", "-T", "relay", "python", "-c", code, body=body))
         for directory in ("data", "release", "revisions"):
             folder = root / directory
             require(not folder.is_symlink(), "部署目录不能是外部链接。")
@@ -409,6 +521,9 @@ def deploy(request, root=None):
             write_private(root / "manage", management_script(root))
             (root / "manage").chmod(0o700)
         cfg = configure(request, read_previous(previous))
+        required = cfg["CARCLOUD_REQUIRE_TOKEN"] != "0"
+        initial = account_input(request.get("username", "driver"),
+                                request.get("password") or secrets.token_urlsafe(16)) if required else None
         stage = root / "revisions" / secrets.token_hex(8)
         stage_build(stage, cfg)
         try:
@@ -418,14 +533,15 @@ def deploy(request, root=None):
         except BuildError as exc:
             shutil.rmtree(stage)
             raise BuildError("构建阶段失败，未切换原服务。" + str(exc)) from None
-        password = secrets.token_urlsafe(16)
         try:
             compose(stage, "up", "-d", "--no-build", timeout=160)
             await_backend(stage)
             seeded = seed_content(root / "release", host)
-            state = compose(stage, "exec", "-T", "relay", "python", "-c", ACCOUNT_CODE,
-                            body=json.dumps({"password": password}).encode())
-            require(state in ("created", "existing"), "无法确认初始账号状态。")
+            state = "anonymous"
+            if required:
+                state = compose(stage, "exec", "-T", "relay", "python", "-c", ACCOUNT_CODE,
+                                body=json.dumps(initial).encode())
+                require(state in ("created", "existing"), "无法确认初始账号状态。")
             pointer = root / (".next-" + stage.name)
             write_private(pointer, (stage.name + "\n").encode("ascii"))
             os.replace(pointer, current)
@@ -447,7 +563,9 @@ def deploy(request, root=None):
                     and not old.is_symlink() and old.is_dir()):
                 shutil.rmtree(old, ignore_errors=True)
         return {"host": host, "status": "started", "enabled": enabled(cfg), "seeded": seeded,
-                "password": password if state == "created" else ""}
+                "require_login": cfg["CARCLOUD_REQUIRE_TOKEN"] != "0",
+                "username": initial["username"] if state == "created" else "",
+                "password": initial["password"] if state == "created" and not request.get("password") else ""}
 
 
 # Transfer the allowlisted application on stdin. The API keys follow as a separate message,
@@ -491,18 +609,28 @@ def ssh_args(host, login="", key="", port=""):
 
 
 def run_remote(request, ssh):
-    host = domain_name(request["domain"])
+    host = target_name(request["domain"])
     args = ssh_args(host, **ssh)
     archive = None
-    if request["action"] == "preflight":
+    if request["action"] in ("preflight", "accounts", "gateway_check"):
         # Check the server without sending credentials or large optional resources.
-        request = {"domain": host, "action": "preflight"}
-        if has_apps():
+        if request["action"] != "accounts":
+            request = {"domain": host, "action": request["action"]}
+        else:
+            request = {k: v for k, v in request.items() if k in ("domain","action","op","id","username","password")}
+        if has_apps() or request["action"] == "accounts":
             small = io.BytesIO()
             with zipfile.ZipFile(small, "w", zipfile.ZIP_DEFLATED) as z:
-                for name in ("__main__.py", "cloud_builder.py"):
-                    z.writestr(name, contents(name))
+                z.writestr("__main__.py", "from cloud_builder import main\nmain()\n")
+                z.writestr("cloud_builder.py", contents("cloud_builder.py"))
             archive = small.getvalue()
+    if archive is None and request["action"] == "install" and re.fullmatch(r"[0-9.]+", host) and has_apps():
+        # Enrolled gateways keep their own protected release directory.
+        small = io.BytesIO()
+        with zipfile.ZipFile(small, "w", zipfile.ZIP_DEFLATED) as z:
+            for name in ("__main__.py", "cloud_builder.py") + RUNTIME:
+                z.writestr(name, contents(name))
+        archive = small.getvalue()
     if archive is None:
         archive = bundle()
     data = str(len(archive)).encode() + b"\n" + archive + json.dumps(request).encode()
@@ -525,9 +653,9 @@ def run_remote(request, ssh):
     return answer
 
 
-def verify_public(host):
+def verify_public(host, require_login=True):
     for i in range(5):
-        status = check_https(host)
+        status = check_https(host, require_login)
         if status != "pending":
             return status
         if i < 4:
@@ -536,6 +664,8 @@ def verify_public(host):
 
 
 CHECK_TEXT = {
+    "direct": "免登录已生效。能访问该地址的设备可使用已启用的服务，可能产生费用。",
+    "mismatch": "实际访问策略与选择不符，请检查服务端配置与网关鉴权。",
     "ready": "HTTPS 可用，账号、地理和资源三个匿名访问检查均已拒绝。",
     "pending": "HTTPS 暂未就绪。证书申请需要时间，请核对 DNS、80 和 443 端口后重新检查。",
     "unsafe": "警告：网关允许匿名请求。请暂停使用，先检查域名和反向代理的鉴权设置。",
@@ -544,10 +674,23 @@ CHECK_TEXT = {
 
 def terminal():
     print("山野云端  ·  在本机部署  |  Linux · Docker Compose v2")
-    host = domain_name(input("服务域名（如 cloud.example.com）  "))
+    host = target_name(input("服务域名（如 cloud.example.com）  "))
     result = deploy({"domain": host, "action": "preflight"})
     print("检查通过。" + ("已部署，空白保留上次配置。" if result["existing"] else "可选服务留空即可跳过。"))
     req = {"action": "install", "domain": host}
+    current = result.get("require_login", True)
+    answer = input("要求车机登录认证？回车保留当前值（" + ("开" if current else "关") + "） [y/n] ").strip().lower()
+    require(answer in ("", "y", "n"), "请填写 y 或 n。")
+    req["require_login"] = current if not answer else answer == "y"
+    if not req["require_login"]:
+        print("免登录将允许能访问此地址的设备调用付费接口，匿名请求不受账号日额度限制。")
+    elif not result["existing"] or not current:
+        name = input("首个车机账号（默认 driver，已有账号不重置）  ").strip() or "driver"
+        pwd = getpass.getpass("车机密码（留空自动生成）  ")
+        if pwd:
+            req.update(account_input(name, pwd, getpass.getpass("再次输入密码  ")))
+        else:
+            req["username"] = name
     for k, label in zip(KEYS, ("DeepSeek / 兼容 AI Key", "高德 Web 服务 Key", "讯飞 AppID",
                                "讯飞 API Key", "讯飞 API Secret", "百炼语音合成 Key")):
         if k in XF[1:] and not req.get("XF_APPID"):
@@ -564,11 +707,14 @@ def terminal():
     result = deploy(req)
     print("服务已启动  https://" + host + "\n" + " · ".join(result["enabled"]))
     if result["password"]:
-        print("初始账号 driver，密码只显示一次，请安全保存\n" + result["password"])
-    else:
+        print("初始账号 " + result["username"] + "，密码只显示一次，请安全保存\n" + result["password"])
+    elif result.get("username"):
+        print("已创建车机账号 " + result["username"])
+    elif result["require_login"]:
         print("原账号和密码保持不变。")
-    print(CHECK_TEXT[verify_public(host)])
-    print("桌面 → 设置 → 账号 → 自建服务配置，填入域名，应用到全部服务并登录。")
+    print(CHECK_TEXT[result.get("gateway_status") or verify_public(host, result["require_login"])])
+    print("桌面 → 设置 → 云端服务，填入域名后点「连接云端」。" +
+          ("按提示登录。" if result["require_login"] else "可直接访问。"))
 
 
 def main():
@@ -578,6 +724,7 @@ def main():
     group.add_argument("--gui", action="store_true", help="桌面图形向导")
     group.add_argument("--local", action="store_true", help="在当前 Linux 服务器上交互部署")
     group.add_argument("--check", metavar="DOMAIN", help="只检查 HTTPS 和匿名鉴权")
+    p.add_argument("--expect-anonymous", action="store_true", help="仅用于 --check，检查预期的免登录模式")
     group.add_argument("--package", type=Path, metavar="FILE.pyz", help="从源码生成独立向导")
     p.add_argument("--include-apks", action="store_true", help="打包时附加五个应用的 release APK")
     args = p.parse_args()
@@ -597,9 +744,9 @@ def main():
                 f.write(bundle(args.include_apks))
             print("已生成 " + args.package.name)
         elif args.check:
-            status = check_https(domain_name(args.check))
+            status = check_https(domain_name(args.check), not args.expect_anonymous)
             print(CHECK_TEXT[status])
-            raise SystemExit(0 if status == "ready" else 1)
+            raise SystemExit(0 if status in ("ready", "direct") else 1)
         elif args.gui or (not args.local and (os.name == "nt" or sys.platform == "darwin")):
             from cloud_ui import start
             start()

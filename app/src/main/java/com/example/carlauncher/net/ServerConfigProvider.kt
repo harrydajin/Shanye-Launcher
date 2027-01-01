@@ -31,6 +31,16 @@ class ServerConfigProvider : ContentProvider() {
 
     /** Optional wallpaper widget. No artwork, lyrics, package name, account or network fields. */
     override fun call(method: String, arg: String?, extras: android.os.Bundle?): android.os.Bundle? {
+        if (method == "voice_wake_on_boot") {
+            val ctx = context ?: return null
+            if (callingPackage != "com.shanoye.voice" ||
+                ctx.packageManager.checkSignatures(android.os.Process.myUid(), android.os.Binder.getCallingUid()) !=
+                android.content.pm.PackageManager.SIGNATURE_MATCH) throw SecurityException("仅允许同签名语音访问")
+            return android.os.Bundle().apply {
+                putBoolean("enabled", com.example.carlauncher.data.Prefs.voiceAutoStart(ctx) &&
+                    com.example.carlauncher.util.DeviceProfile.isDefaultHome(ctx))
+            }
+        }
         if (method != "wallpaper_media_v1") return super.call(method,arg,extras)
         val ctx = context ?: return null
         if (callingPackage != "com.example.carwallpaper" ||

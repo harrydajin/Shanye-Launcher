@@ -72,16 +72,7 @@ object NavGuard {
     /** 压到几成。导航语音在这台车上本来就偏小，压太狠会听不见节奏 */
     const val DUCK_VOLUME = 0.15f
 
-    private val NAV_PKGS = setOf(
-        "com.autonavi.amapauto",     // 高德车机版
-        "com.autonavi.amapautp",     // 高德车机版渠道包
-        "com.autonavi.amapauto.car",
-        "com.baidu.naviauto",        // 百度地图车机版
-        "com.baidu.BaiduMap",
-        "com.tencent.map",
-        "com.tencent.wecarnavi",     // 腾讯随行
-        "com.mapbar.android.mapbarcar"
-    )
+    private val NAV_PKGS = MusicSessions.navigation
 
     /** 这个包是不是导航。暂停兜底要"只留导航"，靠它把导航摘出去 */
     fun isNavPkg(pkg: String): Boolean = pkg in NAV_PKGS
@@ -134,6 +125,7 @@ object NavGuard {
     /** 压之前音乐是不是真在放。只有"本来有声音"才值得做通道回切 */
     @Volatile
     private var musicWasPlaying = false
+    private var musicAction = 0L
 
     /** 压之前的音频模式。有的导航会把 mode 设成 MODE_NAVIGATION 就不还了 */
     @Volatile
@@ -179,6 +171,7 @@ object NavGuard {
      * `am start ... --ez routefixtest true`，看日志里有没有"执行通道回切"。
      */
     fun debugRouteFix() {
+        musicAction = MediaRepo.playbackAction()
         musicWasPlaying = true
         scheduleRouteFix("debug")
     }
@@ -346,6 +339,7 @@ object NavGuard {
 
         ducking = true
         // 这两件事必须在"暂停兜底"动手之前记，否则记到的是已经被按停的状态
+        musicAction = MediaRepo.playbackAction()
         musicWasPlaying = UsbPlayer.state.value.playing || MediaRepo.state.value.isPlaying
         prevMode = runCatching { am?.mode ?: AudioManager.MODE_NORMAL }
             .getOrDefault(AudioManager.MODE_NORMAL)
@@ -423,8 +417,10 @@ object NavGuard {
         if (!Prefs.navRouteFix(ctx)) return
         if (!musicWasPlaying) return
         routeFixJob?.cancel()
+        val action = musicAction
         routeFixJob = scope.launch {
             delay(1200)
+            if (action != MediaRepo.playbackAction()) return@launch
             val mgr = am ?: return@launch
             if (runCatching { mgr.isMusicActive }.getOrDefault(false)) {
                 musicWasPlaying = false
@@ -445,7 +441,7 @@ object NavGuard {
                 mgr.requestAudioFocus(req)
                 mgr.abandonAudioFocusRequest(req)
             }
-            MediaRepo.recoverPlayback(ctx)
+            MediaRepo.recoverPlayback(ctx, action)
             musicWasPlaying = false
         }
     }

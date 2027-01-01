@@ -7,7 +7,6 @@ import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
 import com.example.carlauncher.service.NavNotificationListener
@@ -33,23 +32,7 @@ object AudioArbiter {
 
     private const val TAG = "AudioArbiter"
 
-    /**
-     * 不参与仲裁的包。
-     *
-     * 高德：导航播报走 TTS，不该被当成音乐压掉。
-     * NectarLink：投屏中继，它注册 session 是为了让电脑端控制手机媒体，
-     *   声音在电脑那端，手机上并不出声，参与仲裁会误伤。
-     */
-    private val IMMUNE = setOf(
-        "com.autonavi.amapauto",
-        "com.autonavi.carmini",
-        "com.baidu.navi.car",
-        "com.tencent.map",
-        "app.nectarlink",
-        "android",
-        "com.android.systemui",
-        "com.android.server.telecom",
-    )
+    private val handoffs = PlaybackActions()
 
     /** 复查延迟与次数 */
     private const val RETRY_DELAY = 700L
@@ -91,11 +74,17 @@ object AudioArbiter {
 
     /** 桌面要点开某个音乐 App 时先叫一声，把别的提前压掉，少等一个来回 */
     fun handOverTo(pkg: String) {
-        if (pkg.isBlank()) return
+        if (!MusicSessions.eligible(pkg)) return
+        if (Looper.myLooper() != main.looper) {
+            main.post { handOverTo(pkg) }
+            return
+        }
+        com.example.carlauncher.data.MediaRepo.noteSourceSwitch(pkg)
         pauseOthers(pkg)
     }
 
     fun release() {
+        handoffs.begin()
         retryCount.clear()
         controllers.clear()
         registered.forEach { (c, fn) -> runCatching { c.unregisterCallback(fn) } }
@@ -113,7 +102,7 @@ object AudioArbiter {
         retryCount.clear()
         arr.forEach { c ->
             val pkg = runCatching { c.packageName }.getOrNull() ?: return@forEach
-            if (pkg in IMMUNE) return@forEach
+            if (!MusicSessions.eligible(pkg)) return@forEach
             controllers[pkg] = c
             val fn = watcher(c)
             runCatching {
@@ -122,13 +111,14 @@ object AudioArbiter {
             }.onFailure { Log.w(TAG, "$pkg 注册回调失败 $it") }
         }
 
-        // 会话列表重建后重新对一次账：已经有多个在播的，留最先看到的那个
-        val playing = arr.firstOrNull {
-            runCatching { it.playbackState?.state }.getOrNull() == PlaybackState.STATE_PLAYING &&
-                it.packageName !in IMMUNE
-        }?.packageName
-        if (holder == null || holder !in controllers.keys) holder = playing
-        holder?.let { pauseOthers(it) }
+        // 上次的独占者可能还保留一条暂停会话。只有正在播放时才继续给它优先权。
+        val playing = arr.filter { c ->
+            MusicSessions.eligible(c.packageName) &&
+                runCatching { c.playbackState?.state }.getOrNull() == PlaybackState.STATE_PLAYING
+        }
+        val keep = playing.firstOrNull { it.packageName == holder } ?: playing.firstOrNull()
+        holder = keep?.packageName
+        if (keep != null) pauseOthers(keep.packageName) else handoffs.begin()
     }
 
     private fun watcher(c: MediaController) = object : MediaController.Callback() {
@@ -154,15 +144,17 @@ object AudioArbiter {
      * 那时再单独针对那个包做处理。
      */
     private fun claim(pkg: String) {
-        if (pkg in IMMUNE) return
+        if (!MusicSessions.eligible(pkg)) return
         if (pkg == holder) return
 
+        retryCount.remove(pkg)
         holder = pkg
         Log.i(TAG, "独占交给 $pkg，暂停其它音源")
         pauseOthers(pkg)
     }
 
     private fun pauseOthers(keep: String) {
+        handoffs.begin()
         val own = appCtx?.packageName
         controllers.forEach { (pkg, c) ->
             if (pkg == keep || pkg == own) return@forEach
@@ -192,7 +184,12 @@ object AudioArbiter {
         val n = retryCount[pkg] ?: 0
         if (n >= RETRY_MAX) return
         retryCount[pkg] = n + 1
+        val generation = handoffs.current()
+        val action = com.example.carlauncher.data.MediaRepo.playbackAction()
         main.postDelayed({
+            // 快速 A→B→A，旧任务绝不能再暂停 A，已换掉的控制器也不再操作。
+            if (!handoffs.valid(generation) || controllers[pkg] !== c ||
+                action != com.example.carlauncher.data.MediaRepo.playbackAction()) return@postDelayed
             val still = runCatching { c.playbackState?.state }.getOrNull()
             if (still == PlaybackState.STATE_PLAYING) {
                 Log.w(TAG, "$pkg 没理 pause，补发媒体键")

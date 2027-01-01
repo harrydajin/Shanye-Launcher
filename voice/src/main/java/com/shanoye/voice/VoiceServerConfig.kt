@@ -4,7 +4,7 @@ import android.content.Context
 import android.net.Uri
 import com.example.carshared.ServiceConfigWire
 
-/** 唯一配置源是同签名桌面。未安装、退出登录或配置不可用时不回落到任何远端。 */
+/** 唯一配置源是同签名桌面。令牌可选，未配置的服务保持关闭。 */
 object VoiceServerConfig {
     private const val PROVIDER = "content://com.example.carlauncher.serverconfig/config"
 
@@ -17,12 +17,12 @@ object VoiceServerConfig {
 
     fun loginBlockedMessage(ctx: Context?): String? {
         val config = sharedConfig(ctx)
-        if (config == null || config.voiceToken.isBlank()) return ServiceConfigWire.LOGIN_OR_SELF_HOSTED
-        return null
+        return ServiceConfigWire.loginBlockedMessage(config)
+            ?: if (config?.voiceBase.isNullOrBlank()) "请在桌面「设置 → 云端服务」配置语音服务" else null
     }
 
-    fun serverBase(ctx: Context?) = sharedConfig(ctx)?.takeIf { it.voiceToken.isNotBlank() }?.voiceBase.orEmpty()
-    fun contentBase(ctx: Context?) = sharedConfig(ctx)?.takeIf { it.voiceToken.isNotBlank() }?.contentBase.orEmpty()
+    fun serverBase(ctx: Context?) = sharedConfig(ctx)?.voiceBase.orEmpty()
+    fun contentBase(ctx: Context?) = sharedConfig(ctx)?.contentBase.orEmpty()
 
     fun modelUrl(ctx: Context?, zipName: String = "vosk-model-small-cn-0.22.zip"): String {
         val base = contentBase(ctx)

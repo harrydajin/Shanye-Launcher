@@ -7,6 +7,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class IslandLogicTest {
+    @Test fun tripOnlySuppressesVisibleLyricsUntilManualEditOrExit() {
+        val trip = IslandNav(active = true, quietLyricsSince = 200L)
+        assertFalse(trip.showLyrics(true, 100L))
+        assertTrue(trip.showLyrics(true, 250L))
+        assertFalse(trip.showLyrics(false, 250L))
+        assertTrue(trip.copy(active = false).showLyrics(true, 0L))
+        assertFalse(trip.copy(active = false).showLyrics(false, 0L))
+        assertTrue(IslandNav(active = true).showLyrics(true, 0L))
+        assertFalse(trip.copy(quietLyricsSince = 300L).showLyrics(true, 250L))
+    }
 
     @Test
     fun glassOpacity_collapsedKeepsOriginalAndExpandedHonorsSetting() {
@@ -202,7 +212,8 @@ class IslandLogicTest {
         // 宿主只下发原始秒数和 updatedAt，倒计时只由灵动岛本地扣减一次
         assertEquals(21, NavMidLogic.lightSeconds(cruise, now + 4_000L))
         assertEquals(15, NavMidLogic.lightSeconds(cruise, now + 10_000L))
-        assertEquals(0, NavMidLogic.lightSeconds(cruise.copy(trafficSeconds = 2), now + 4_000L))
+        assertEquals(0, NavMidLogic.lightSeconds(cruise.copy(trafficSeconds = 2), now + 2_000L))
+        assertNull(NavMidLogic.lightSeconds(cruise.copy(trafficSeconds = 2), now + 4_000L))
         assertNull(NavMidLogic.lightSeconds(cruise, now + 10_001L))
         // 数据过期后（宿主下发 remainTrafficLights=-1）不再符合中间态条件
         assertFalse(NavMidLogic.eligible(cruise.copy(remainTrafficLights = -1), now + 60_000L))
@@ -277,6 +288,32 @@ class IslandLogicTest {
     }
 
     @Test
+    fun roadOnlyRefreshDoesNotRenewSpeedLimitOrCamera() {
+        val state = IslandJson.parseState(
+            """{"car":{"connected":true,"speedKph":0,"speedUntilMs":8000,"validUntilMs":18000},
+              "nav":{"cruising":true,"road":"迎宾街","curSpeed":55,"measurementAt":10000,
+              "cameraDist":104,"limitedSpeed":50}}""", elapsedNow = 7000L)!!
+        val nav = state.nav
+        assertEquals(0f, state.car.freshSpeed(7999))
+        assertNull(NavMidLogic.detailInfo(nav, 11900, state.car.freshSpeed(7999)).speedKph)
+        assertEquals(55, NavMidLogic.detailInfo(nav, 12000, state.car.freshSpeed(8000)).speedKph)
+        val partial = NavMidLogic.detailInfo(nav.copy(road = "新路名"), 13000)
+        assertNull(partial.speedKph)
+        assertEquals(50, partial.speedLimitKph)
+        assertTrue(partial.cameraText.isNotBlank())
+        assertFalse(NavMidLogic.detailInfo(nav, 16000).hasAny)
+        assertFalse(NavMidLogic.detailInfo(nav, 9999).hasAny)
+        assertEquals(55, NavMidLogic.detailInfo(nav.copy(measurementAt = 0L), 16000).speedKph)
+    }
+
+    @Test
+    fun narrowGuidanceKeepsTurnAndEitherAllLanesOrNone() {
+        assertTrue(PanelLayout.guidanceLaneWidth(332f, 4, 36f, 62f) in 56f..102f)
+        assertEquals(0f, PanelLayout.guidanceLaneWidth(332f, 12, 36f, 62f), .01f)
+        assertTrue(PanelLayout.guidanceLaneWidth(552f, 12, 52f, 80f) >= 168f)
+    }
+
+    @Test
     fun navMidDetail_parsesHudFieldsAndDerivesSpeedCameraTraffic() {
         val raw = """{"car":{"connected":true,"speedKph":72},"nav":{"active":true,"amapBg":true,
             "turnIcon":4,"turnRoad":"泽州路","turnDistanceM":300,"road":"泽州路","remaining":"5 公里",
@@ -308,13 +345,14 @@ class IslandLogicTest {
         assertEquals(29, NavMidLogic.lightSeconds(nav, now))
         assertEquals("红灯", NavMidLogic.lightLabel(nav, now))
 
-        // 车况桥车速缺失/为 0 时回退高德 CUR_SPEED；电子眼限速过小视为无效
+        // 车况桥缺失时才回退高德；停车时的零速是有效读数。
         val noCar = NavMidLogic.detailInfo(nav.copy(cameraSpeed = 10), now, null)
         assertEquals(65, noCar.speedKph)
         assertTrue(noCar.overLimit)
         assertEquals("测速 200m", noCar.cameraText)
         val zeroCar = NavMidLogic.detailInfo(nav, now, 0f)
-        assertEquals(65, zeroCar.speedKph)
+        assertNull(zeroCar.speedKph)
+        assertFalse(zeroCar.overLimit)
 
         // 路况过期后不再展示路况条；导航结束后不展示限速/电子眼
         val expired = NavMidLogic.detailInfo(nav, now + 13_000L, 72f)
@@ -490,7 +528,7 @@ class IslandLogicTest {
         assertTrue(TrafficUiLogic.lightFresh(nav, base + 500L))
         assertEquals("红灯 28秒", TrafficUiLogic.lightText(nav, base + 500L))
         assertEquals("红灯 25秒", TrafficUiLogic.lightText(nav, base + 3_900L))
-        // 主机持续每秒刷新快照；倒计时扣到 0 就停在 0
+        // 第零秒仍显示，过后不保留失效的信号灯。
         val almost = nav.copy(trafficSeconds = 1, trafficUpdatedAt = base + 5_000L)
         assertEquals(0, TrafficUiLogic.secondsLeft(almost, base + 6_000L))
         assertEquals("红灯 0秒", TrafficUiLogic.lightText(almost, base + 6_000L))

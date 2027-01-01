@@ -188,10 +188,13 @@ class VoiceActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        VoiceNative.detect(this)
         applyPalette(VoiceTheme.palette(this))
         themeMode = VoiceTheme.themeMode(this)
         if (savedInstanceState != null) {
             currentPage = savedInstanceState.getInt(KEY_CURRENT_PAGE, pageStatus)
+        } else if (intent?.getStringExtra("extension_page") == "aec") {
+            currentPage = pageAec
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
         window.statusBarColor = bgColor
@@ -267,8 +270,20 @@ class VoiceActivity : Activity() {
     }
 
     /** 从后台回来重新探测：权限可能刚授予、模型可能刚下完；下载中不打断进度显示 */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getStringExtra("extension_page") == "aec") showPage(pageAec)
+    }
+
     override fun onResume() {
         super.onResume()
+        val wasAvailable = VoiceNative.unisound
+        VoiceNative.detect(this)
+        if (wasAvailable != VoiceNative.unisound) {
+            recreate()
+            return
+        }
         // 用户从 Magisk 手动授权后返回：自动复检一次，不用再重新点按钮
         val fromMagisk = RootAccess.consumeAwaitingManualGrantReturn()
         if (!ModelDownloader.downloading) {
@@ -1140,7 +1155,7 @@ class VoiceActivity : Activity() {
         val initialEngine = VoiceBridge.aecEngine(this)
         val speexRow = buildAecRow(
             title = "SpeexDSP",
-            desc = "开源默认方案，云端方案不可用时自动回退到这里",
+            desc = "本机默认方案，回声消除扩展不可用时自动回退到这里",
             selected = initialEngine != VoiceBridge.AEC_UNISOUND
         ) { selectAecEngine(VoiceBridge.AEC_SPEEX) }
         aecSpeexRow = speexRow.first
@@ -1149,10 +1164,10 @@ class VoiceActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ))
         aecCard.addView(Space(this).apply { minimumHeight = dp(8) })
-        if (BuildConfig.HAS_UNISOUND_AEC) {
+        if (VoiceNative.unisound) {
             val unisoundRow = buildAecRow(
                 title = "云知声 AEC",
-                desc = "本地已配置 libaec.so，可按需切换",
+                desc = "已检测到本机扩展，适用于带回采的双声道麦克风",
                 selected = initialEngine == VoiceBridge.AEC_UNISOUND
             ) { selectAecEngine(VoiceBridge.AEC_UNISOUND) }
             aecUnisoundRow = unisoundRow.first
@@ -1162,7 +1177,7 @@ class VoiceActivity : Activity() {
             ))
         } else {
             aecCard.addView(TextView(this).apply {
-                text = "当前构建未启用云知声 AEC；如需使用，请自行提供 libaec.so 并按构建配置启用"
+                text = "此设备当前使用开源 SpeexDSP 回声消除"
                 setTextColor(textTertiary)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 setPadding(dp(14), dp(6), dp(14), dp(6))
@@ -1201,7 +1216,7 @@ class VoiceActivity : Activity() {
         engineLocalValue = localRow.second
         currentCard.addView(localRow.first)
         currentCard.addView(infoRow("云端识别", "自建语音服务"))
-        currentCard.addView(infoRow("回声消除", "SpeexDSP / 云知声"))
+        currentCard.addView(infoRow("回声消除", if (VoiceNative.unisound) "SpeexDSP / 云知声" else "SpeexDSP"))
         currentCard.addView(bodyText(
             "本机可直接使用离线唤醒。配置自建服务后才可启用在线听写、AI 和云端播报。"
         ))
@@ -1351,7 +1366,7 @@ class VoiceActivity : Activity() {
             if (sig == lastCloudRenderSig) return
             lastCloudRenderSig = sig
             cloudServicesBox.removeAllViews()
-            cloudServicesBox.addView(bodyText("未登录账号，云端服务暂不可用；登录后自动检测 API Key 与额度状态。"))
+            cloudServicesBox.addView(bodyText("尚未启用云端语音，本地唤醒和指令仍可使用。"))
             cloudUsageText.visibility = View.GONE
             return
         }
@@ -1589,7 +1604,7 @@ class VoiceActivity : Activity() {
         val blocked = VoiceServerConfig.loginBlockedMessage(this)
         if (blocked != null) {
             cloudNotice.visibility = View.VISIBLE
-            cloudNotice.text = "$blocked\n离线唤醒、中文听写与本地指令无需登录。云端识别、AI 搜索与语音合成需登录账号，或在桌面配置自己的服务。"
+            cloudNotice.text = "$blocked\n离线唤醒、中文听写与本地指令无需登录。已配置的服务按服务器要求验证身份。"
         } else {
             cloudNotice.visibility = View.GONE
         }
@@ -1717,7 +1732,7 @@ class VoiceActivity : Activity() {
     }
 
     private fun selectAecEngine(target: String) {
-        val safeTarget = if (BuildConfig.HAS_UNISOUND_AEC) target else VoiceBridge.AEC_SPEEX
+        val safeTarget = if (VoiceNative.unisound) target else VoiceBridge.AEC_SPEEX
         val current = VoiceBridge.aecEngine(this)
         if (current == safeTarget) return
         val actual = VoiceBridge.setAecEngine(this, safeTarget)
@@ -2018,10 +2033,12 @@ class VoiceActivity : Activity() {
     }
 
     private fun aecEngineHint(engine: String): String =
-        if (!BuildConfig.HAS_UNISOUND_AEC) {
-            "当前：SpeexDSP（开源默认）；此构建未启用云知声 AEC"
+        if (!VoiceNative.unisound) {
+            if (com.example.carshared.LocalExtensions.installed(this, com.example.carshared.LocalExtensions.Module.VOICE))
+                "当前使用 SpeexDSP。云知声扩展需要 ARM32 语音包及系统支持。"
+            else "当前使用 SpeexDSP。可选回声消除扩展未安装。"
         } else if (engine == VoiceBridge.AEC_UNISOUND) {
-            "当前：云知声 AEC（本地配置库）；切换后唤醒监听会立即重启"
+            "已选择云知声扩展，用于双声道唤醒和插话。扩展不可用时回退到 SpeexDSP。"
         } else {
             "当前：SpeexDSP（开源默认）；云知声方案失败时也会自动回退到这里"
         }

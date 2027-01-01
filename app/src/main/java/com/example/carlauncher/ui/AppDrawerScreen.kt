@@ -200,7 +200,7 @@ fun AppGridPanel(
     }
     val launchApp: (AppInfo) -> Unit = { app ->
         if (onLaunch != null) onLaunch(app.packageName)
-        else if (!AppRepository.launch(ctx, app.packageName)) {
+        else if (!AppRepository.launchFromTap(ctx, app.packageName)) {
             android.widget.Toast.makeText(ctx, "打不开 ${app.label}", android.widget.Toast.LENGTH_SHORT).show()
         }
     }
@@ -561,7 +561,7 @@ internal fun AppShortcutCard(
                             Box(
                                 Modifier.width(slot).height(cardH)
                                     .combinedClickable(enabled = !preview, onLongClick = openPicker, onClick = {
-                                        if (!preview) AppRepository.launch(ctx, app.packageName)
+                                        if (!preview) AppRepository.launchFromTap(ctx, app.packageName)
                                     }),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -626,7 +626,7 @@ internal fun AppShortcutCard(
                                                 app = app,
                                                 iconDp = iconDp,
                                                 onClick = {
-                                                    if (!preview) AppRepository.launch(ctx, app.packageName)
+                                                    if (!preview) AppRepository.launchFromTap(ctx, app.packageName)
                                                 },
                                     onLongClick = openPicker,
                                                 onGlass = glass,

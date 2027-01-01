@@ -46,7 +46,7 @@ internal object VoiceIntentRules {
     )
 
     private fun hit(text: String, vararg keys: String): Boolean =
-        keys.any { text.contains(it) || VoiceFuzzy.hit(text, it) }
+        keys.any { text.contains(it) } || keys.any { VoiceFuzzy.hit(text, it) }
 
     /**
      * 山野壁纸「壁纸音乐」总开关语音指令：true=打开，false=关闭，null=不是开关指令。

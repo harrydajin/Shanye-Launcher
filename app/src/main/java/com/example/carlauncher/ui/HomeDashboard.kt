@@ -248,13 +248,17 @@ private fun navTap(ctx: android.content.Context, action: () -> Boolean) {
         val ok = runCatching(action).getOrDefault(false)
         // 这条日志是给"点击到底慢在哪"用的：动作本身耗时（含后台线程排队）
         android.util.Log.i("NavTap", "动作 ok=$ok ${android.os.SystemClock.uptimeMillis() - t0}ms")
-        val label = runCatching { NavEngine.label(ctx) }.getOrDefault("地图")
+        val label = runCatching { NavEngine.current(ctx)?.label }.getOrNull()
         android.os.Handler(android.os.Looper.getMainLooper()).post {
             // 没送出去就立刻收掉"正在打开"，别让卡片一直悬在那儿
             if (!ok) NavBusy.clear()
             android.widget.Toast.makeText(
                 ctx,
-                if (ok) "已交给$label" else "$label 没有响应，检查是否装了地图",
+                when {
+                    ok -> "已交给${label ?: "地图应用"}"
+                    label == null -> "未找到可用的地图应用"
+                    else -> "$label 没有响应，请稍后重试"
+                },
                 android.widget.Toast.LENGTH_SHORT
             ).show()
         }

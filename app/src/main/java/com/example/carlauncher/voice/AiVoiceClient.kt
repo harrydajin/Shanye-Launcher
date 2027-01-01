@@ -60,7 +60,8 @@ object AiVoiceClient {
             connection.outputStream.use { it.write(body) }
             val code = connection.responseCode
             if (code == 401 || code == 403) {
-                throw CloudServiceException(CloudAccess.LOGIN_OR_SELF_HOSTED, service = "ai", kind = "login_required")
+                throw CloudServiceException(com.example.carshared.ServiceConfigWire.rejection(code), service = "ai",
+                    kind = if (code == 401) "login_required" else "access_denied")
             }
             if (code !in 200..299) throw serviceError(connection, code, "ai", "云端 AI")
             val response = connection.inputStream.use { input ->
@@ -117,7 +118,8 @@ object AiVoiceClient {
             connection.outputStream.use { it.write(body) }
             val code = connection.responseCode
             if (code == 401 || code == 403) {
-                throw CloudServiceException(CloudAccess.LOGIN_OR_SELF_HOSTED, service = "tts", kind = "login_required")
+                throw CloudServiceException(com.example.carshared.ServiceConfigWire.rejection(code), service = "tts",
+                    kind = if (code == 401) "login_required" else "access_denied")
             }
             if (code !in 200..299) throw serviceError(connection, code, "tts", "语音合成")
             val audio = connection.inputStream.use { input ->

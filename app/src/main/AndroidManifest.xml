@@ -49,6 +49,9 @@
 
     <!-- Android 11+ 包可见性：按包名拉起/探测各家的地图，缺一行那家就"看不见" -->
     <queries>
+        <package android:name="com.shanoye.extension.cloud" />
+        <package android:name="com.shanoye.extension.voice" />
+        <package android:name="com.shanoye.migration" />
         <package android:name="com.autonavi.amapauto" />
         <package android:name="com.autonavi.amapautp" />
         <package android:name="com.autonavi.amapauto.car" />

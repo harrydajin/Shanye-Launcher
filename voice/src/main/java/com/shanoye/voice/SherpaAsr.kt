@@ -15,7 +15,7 @@ import java.io.File
  *
  * 模型来自 k2-fsa 官方发布（Apache-2.0）：
  * sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30。
- * 模型不随 APK 打包，首启由 ModelDownloader 下载到应用私有目录；未安装时
+ * 正式包首启由 ModelDownloader 将内置模型解压到应用私有目录；模型缺失时
  * VoiceEngine 仍会回退到原有的 Vosk 小模型，保证离线识别可用。
  */
 object SherpaAsr {

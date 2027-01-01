@@ -58,7 +58,8 @@ object VoiceIntent {
         /** 交给进程级接收器拉起桌面，确认首页获得焦点后再给出结果。 */
         val launcherPage: Page? = null,
         val pending: Pending? = null,
-        val previousSlide: Boolean? = null
+        val previousSlide: Boolean? = null,
+        val scene: Boolean = false
     )
 
     /** 界面相关的动作交给 MainActivity 注册，这里不掺和页面状态 */
@@ -98,7 +99,7 @@ object VoiceIntent {
             return Reply("正在查找$dest", navPending = true)
         }
         if (com.example.carlauncher.nav.NavPick.consume(t)) return Reply("选点", navPending = true)
-        fun has(vararg keys: String) = keys.any { t.contains(it) || VoiceFuzzy.hit(t, it) }
+        fun has(vararg keys: String) = keys.any { t.contains(it) } || keys.any { VoiceFuzzy.hit(t, it) }
 
         // 其余复合指令交由云端先规划，再校验动作和参数。
         if (t in setOf("撤销","撤销刚才的操作","撤销音量调整","恢复刚才的音量","恢复刚才的","调回去","算了恢复刚才的"))
@@ -213,8 +214,7 @@ object VoiceIntent {
 
         // ---- 导航 ----
         // 先认带目的地的：「导航到晋城」「带我去火车站」「去市政府」「导航去北京」。
-        // 目的地由 Nlu（HanLP 词性切分）抽出，交给地图搜；抽不到（只说「导航」
-        // 「出发」）才退回裸导航。
+        // 保留原始地名，裸导航和回家、公司等快捷口令另行处理。
         val dest = Nlu.extractNavDestination(raw)
         if (dest != null) {
             android.util.Log.i("VoiceIntent", "导航目的地抽取：命中（${dest.length} 字）")
@@ -650,6 +650,7 @@ object VoiceIntent {
     private fun launchChecked(pkg: String, label: String, clip: String, launch: () -> Boolean): Reply {
         val at = System.currentTimeMillis()
         if (!runCatching(launch).getOrDefault(false)) return failure("无法打开$label")
+        com.example.carlauncher.scene.SceneTips.manualApp(pkg)
         // 标准模式无法读取其他应用的前台窗口。只确认启动请求，不等一个不会到达的回执。
         if (!com.example.carlauncher.util.RootShell.isKnownRooted()) {
             return Reply("已请求打开$label", "ok", display = VoiceDisplay.BRIEF)

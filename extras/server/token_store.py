@@ -696,6 +696,8 @@ class TokenStore:
                 (now, (reason or "").strip()[:200], token_id),
             )
             if cur.rowcount:
+                conn.execute("UPDATE qr_login_sessions SET status='expired' WHERE source_token_id=? AND status='approved'",
+                             (token_id,))
                 conn.execute(
                     """
                     UPDATE device_sessions SET revoked_at=?, revoked_reason='account revoked'
@@ -718,6 +720,8 @@ class TokenStore:
                 (now, (reason or "").strip()[:200], account_id),
             )
             count = int(cur.rowcount or 0)
+            conn.execute("UPDATE qr_login_sessions SET status='expired' WHERE source_token_id=? AND status='approved'",
+                         (account_id,))
             self._add_audit(
                 conn, account_id, "revoke_sessions", ip, True,
                 "count=%d reason=%s" % (count, (reason or "")[:100]), now,

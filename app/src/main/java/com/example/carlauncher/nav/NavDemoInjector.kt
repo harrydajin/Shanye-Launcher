@@ -44,6 +44,7 @@ object NavDemoInjector {
         worker?.interrupt()
         worker = null
         if (clear) {
+            AmapStatus.discardEarlyLanes()
             NavStateRepo.clear()
             TrafficRepo.clearData()
         }

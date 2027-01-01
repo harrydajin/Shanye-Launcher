@@ -3,7 +3,6 @@ package com.shanoye.voice
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -172,6 +171,7 @@ class WakeService : Service() {
         mainHandler.removeCallbacks(wakeRetryTask)
         lastToastKey = null
         if (ui.phase != WakePhase.READY || ui.engine != engine || ui.detail != detail) {
+            Log.i(TAG, "唤醒就绪 engine=$engine uptimeMs=${android.os.SystemClock.elapsedRealtime()}")
             setUi(WakePhase.READY, detail, engine)
         }
     }
@@ -221,7 +221,7 @@ class WakeService : Service() {
             Log.i(TAG, "收音/会话/播报插话监听进行中，暂缓挂唤醒监听")
             return
         }
-        if (SherpaWake.matches(word)) {
+        if (SherpaWake.matches(word, currentEngine())) {
             markReady()
             return
         }
@@ -238,6 +238,11 @@ class WakeService : Service() {
                 .onFailure { Log.w(TAG, "启动唤醒监听失败", it) }
             synchronized(wakeLock) {
                 if (gen == startGeneration) startPending = false
+            }
+            // A second selection can arrive while the recorder is being opened.
+            if (alive && gen == startGeneration && SherpaWake.isRunning() &&
+                !SherpaWake.matches(currentWord(), currentEngine())) {
+                mainHandler.post { if (alive && gen == startGeneration) startWake() }
             }
         }
     }
@@ -511,25 +516,16 @@ class WakeService : Service() {
     private fun buildNotification(): Notification {
         val text = when {
             ui.phase == WakePhase.AUTH_FAILED ->
-                ui.detail.ifBlank { "唤醒引擎未就绪，点击查看详情" }
+                ui.detail.ifBlank { "唤醒引擎未就绪，点桌面顶栏语音图标查看" }
             ui.phase == WakePhase.STARTING -> "正在准备唤醒引擎…"
             else -> "说「${currentWord()}」开始"
         }
-        val pi = PendingIntent.getActivity(
-            this,
-            0,
-            Intent(this, VoiceActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or
-                if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0
-        )
         return Notification.Builder(this, chId)
             .setContentTitle("语音助手")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setContentIntent(pi)
             .build()
     }
 

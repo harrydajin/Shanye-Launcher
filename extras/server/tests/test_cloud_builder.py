@@ -24,6 +24,21 @@ FULL = {**FRESH, **{k: "sample-$VALUE-45" for k in cb.KEYS}}
 
 
 class BuilderTests(unittest.TestCase):
+    def test_gateway_policy_must_match_deployment(self):
+        def open_policy(_url, timeout):
+            return io.BytesIO(b'{"ok": true, "auth_required": false}')
+        def closed_policy(url, timeout):
+            raise cb.urllib.error.HTTPError(url, 401, "login", {}, io.BytesIO())
+        with patch.object(cb.urllib.request, "build_opener") as make:
+            make.return_value.open.side_effect = open_policy
+            self.assertEqual(cb.check_https(HOST), "unsafe")
+            self.assertEqual(cb.check_https(HOST, False), "direct")
+            self.assertEqual(cb.check_https(HOST, None), "direct")
+            make.return_value.open.side_effect = closed_policy
+            self.assertEqual(cb.check_https(HOST), "ready")
+            self.assertEqual(cb.check_https(HOST, None), "ready")
+            self.assertEqual(cb.check_https(HOST, False), "mismatch")
+
     def test_safe_urls(self):
         self.assertEqual(cb.domain_name("https://CLOUD.example.com:443/"), HOST)
         for value in ("localhost", "http://example.com", "127.0.0.1", "host.invalid/a", "a.invalid:8888",
@@ -94,7 +109,7 @@ class BuilderTests(unittest.TestCase):
     def test_remote_request_uses_stdin_and_preflight_is_secret_free(self):
         response = subprocess.CompletedProcess([], 0, json.dumps({"host": HOST}).encode(), b"")
         with patch.object(cb.subprocess, "run", return_value=response) as remote:
-            for action in ["preflight", "install"]:
+            for action in ["preflight", "install", "accounts"]:
                 cb.run_remote(dict(FULL, action=action), {})
                 args, kwargs = remote.call_args
                 self.assertIn("StrictHostKeyChecking=yes", args[0])
@@ -103,6 +118,9 @@ class BuilderTests(unittest.TestCase):
                 sent = json.loads(data[int(size):])
                 self.assertEqual("AI_API_KEY" in sent, action == "install")
                 self.assertTrue(zipfile.is_zipfile(io.BytesIO(data[:int(size)])))
+                if action == "accounts":
+                    with zipfile.ZipFile(io.BytesIO(data[:int(size)])) as application:
+                        self.assertEqual(set(application.namelist()), {"__main__.py", "cloud_builder.py"})
 
     def test_actual_ssh_loader_with_local_pipe(self):
         data = cb.bundle()
@@ -134,6 +152,44 @@ class BuilderTests(unittest.TestCase):
             self.assertIsNotNone(store.verify_credentials("driver", "MockInitialPassword")[0])
             self.assertIsNone(store.verify_credentials("driver", "MockNewPassword")[0])
 
+    def test_custom_first_account_and_management(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db = str(Path(folder) / "tokens.db")
+            def execute(code, data):
+                output = io.StringIO()
+                with patch.dict(os.environ, CARCLOUD_TOKEN_DB=db), contextlib.redirect_stdout(output), \
+                        patch.object(sys, "stdin", io.StringIO(data.decode())):
+                    exec(code, {})
+                return output.getvalue().strip()
+            def manage(op, **values):
+                return cb.manage_accounts(dict(values, op=op, domain=HOST), execute)["accounts"]
+            user = cb.account_input("  Car.OwNer ", "示例密码-123", "示例密码-123")
+            self.assertEqual(execute(cb.ACCOUNT_CODE, json.dumps(user).encode()), "created")
+            row, = manage("list")
+            self.assertEqual(set(row), {"id", "username", "status", "active_sessions"})
+            self.assertEqual(row["username"], "car.owner")
+            self.assertEqual(len(manage("create", username="guest01", password="sample-pwd")), 2)
+            with self.assertRaises(cb.BuildError):
+                manage("create", username="GUEST01", password="sample-pwd")
+            uid = row["id"]
+            manage("reset", id=uid, username=row["username"], password="changed-pwd")
+            store = token_store.TokenStore(db)
+            self.assertIsNone(store.verify_credentials(row["username"], user["password"])[0])
+            self.assertIsNotNone(store.verify_credentials(row["username"], "changed-pwd")[0])
+            manage("logout", id=uid)
+            manage("disable", id=uid)
+            self.assertEqual(store.get_account(uid)["status"], "revoked")
+            manage("enable", id=uid)
+            self.assertEqual(store.get_account(uid)["status"], "active")
+            with self.assertRaises(cb.BuildError):
+                manage("delete", id=uid)
+
+    def test_account_validation(self):
+        for args in (("a", "password"), ("user", "short"), ("user", "password ", "password "),
+                     ("user", "password", "password2"), ("user", "abc\ndef"), ("a;b", "password")):
+            with self.assertRaises(cb.BuildError):
+                cb.account_input(*args)
+
     def test_revisions_rollback_and_env_roundtrip(self):
         with tempfile.TemporaryDirectory() as folder:
             base = Path(folder) / "mock"
@@ -152,8 +208,15 @@ class BuilderTests(unittest.TestCase):
             with patch.dict(sys.modules, fcntl=lock), patch.object(cb, "preflight"), patch.object(cb, "compose", fake):
                 first = cb.deploy(FULL, base)
                 self.assertTrue(first["password"])
+                self.assertTrue(first["require_login"])
                 previous = cb.active_stage(base)
                 self.assertEqual(cb.read_previous(previous), cb.configure(FULL))
+                anon = cb.configure(dict(FRESH, require_login=False), cb.read_previous(previous))
+                self.assertEqual(anon["CARCLOUD_REQUIRE_TOKEN"], "0")
+                self.assertEqual(cb.configure(FRESH, anon)["CARCLOUD_REQUIRE_TOKEN"], "0")
+                self.assertEqual(cb.configure(dict(FRESH, require_login=True), anon)["CARCLOUD_REQUIRE_TOKEN"], "1")
+                with self.assertRaises(cb.BuildError):
+                    cb.configure(dict(FRESH, require_login="0"))
                 self.assertNotIn(FULL["XF_APIKEY"], (previous / "docker-compose.yml").read_text())
                 if sys.platform != "win32":
                     self.assertEqual((previous / "carcloud.env").stat().st_mode & 0o777, 0o600)

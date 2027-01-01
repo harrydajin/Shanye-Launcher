@@ -39,8 +39,8 @@ android {
         applicationId = "com.example.carwallpaper"
         minSdk = 29
         targetSdk = 34
-        versionCode = 82
-        versionName = "0.2.82"
+        versionCode = 85
+        versionName = "0.2.85"
     }
 
     signingConfigs {
@@ -89,6 +89,7 @@ android {
     }
 
     packaging {
+        jniLibs.excludes += "**/libscenejni.so"
         resources.excludes += setOf(
             "/META-INF/{AL2.0,LGPL2.1}",
             "/META-INF/DEPENDENCIES"

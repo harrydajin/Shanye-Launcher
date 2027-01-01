@@ -122,8 +122,10 @@ object Prefs {
     }
 
     fun lyrics(ctx: Context): Boolean = sp(ctx).getBoolean(K_LYRICS, true)
+    internal val lyricsEditedAt = androidx.compose.runtime.mutableLongStateOf(0L)
 
     fun setLyrics(ctx: Context, on: Boolean) {
+        lyricsEditedAt.longValue = android.os.SystemClock.elapsedRealtimeNanos()
         sp(ctx).edit().putBoolean(K_LYRICS, on).apply()
     }
 

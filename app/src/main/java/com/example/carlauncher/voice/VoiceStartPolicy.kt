@@ -17,6 +17,22 @@ package com.example.carlauncher.voice
 internal object VoiceStartPolicy {
     const val ANDROID_14_API = 34
 
+    /** 每次相对于上次检查的间隔，开机约 1.2、5.8、12.4 秒各一次，收到实际服务应答即结束。 */
+    fun bootCheckDelay(sdk: Int, elapsedMs: Long, attempt: Int, confirmed: Boolean): Long? {
+        if (confirmed || sdk !in 26..29 || elapsedMs !in 0L..120_000L) return null
+        return when (attempt) {
+            0 -> 1_200L
+            1 -> 4_600L
+            2 -> 6_600L
+            else -> null
+        }
+    }
+
+    /** 只在老车机开机期间使用同签名入口。Android 11+ 保持原有可见桌面流程。 */
+    fun allowBootEntry(sdk: Int, elapsedMs: Long, enabled: Boolean, defaultHome: Boolean,
+                       screenOn: Boolean, granted: Boolean): Boolean =
+        sdk in 26..29 && elapsedMs in 0L..120_000L && enabled && defaultHome && screenOn && granted
+
     /** 所有受支持版本都要求桌面可见后再拉起语音前台服务，避免后台/开机早期请求被卡住。 */
     fun requiresVisibleUi(sdkInt: Int): Boolean = true
 

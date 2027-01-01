@@ -266,6 +266,12 @@ object AppRepository {
         return launchFullscreen(ctx, pkg)
     }
 
+    /** Only wire this to explicit taps. Restores and automatic launches must not train the assistant. */
+    fun launchFromTap(ctx: Context, pkg: String): Boolean {
+        com.example.carlauncher.util.UserLaunch.mark()
+        return launchFullscreen(ctx, pkg, fromTap = true)
+    }
+
     /** 旧的多窗口启动逻辑，保留着但当前不走（见 launch 里的说明） */
     @Suppress("unused")
     private fun launchWindowed(ctx: Context, pkg: String): Boolean {
@@ -333,15 +339,20 @@ object AppRepository {
      * 判断只看 [Prefs.splitUsed]：进过格子才登记、退出容器就划掉，
      * 没登记过的应用（绝大多数）零额外开销，一次 startActivity 就完事。
      */
-    private fun launchFullscreen(ctx: Context, pkg: String): Boolean {
+    private fun launchFullscreen(ctx: Context, pkg: String, fromTap: Boolean = false): Boolean {
         val intent = launchIntent(ctx, pkg) ?: return false
+        fun start(): Boolean {
+            val ok = runCatching { ctx.startActivity(intent) }.isSuccess
+            if (ok && fromTap) com.example.carlauncher.scene.SceneTips.manualApp(pkg)
+            return ok
+        }
         val usedContainer = pkg in Prefs.splitUsed(ctx)
         // 这个包可能还留着容器守护或滞留在虚拟屏上的 task（最近在首页容器里跑过）：
         // 先把守护撤掉、把旧 task 搬回主屏并还原成全屏，再拉起。
         val paneRelated = usedContainer || Prefs.paneLastApp(ctx) == pkg ||
             AppPanes.primary.value == pkg || AppPanes.screenOf(true)?.pkg == pkg
         if (!paneRelated) {
-            return runCatching { ctx.startActivity(intent) }.isSuccess
+            return start()
         }
         // 后台做清理/搬运，再回主线程拉起；否则会被旧守护或虚拟屏上的残留 task 拖住。
         Thread {
@@ -377,7 +388,7 @@ object AppRepository {
                 Prefs.unmarkSplitUsed(ctx, pkg)
             }
             android.os.Handler(android.os.Looper.getMainLooper()).post {
-                runCatching { ctx.startActivity(intent) }
+                start()
             }
         }.apply { isDaemon = true; name = "full-launch" }.start()
         return true

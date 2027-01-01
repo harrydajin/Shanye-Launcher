@@ -251,6 +251,9 @@ class WallpaperPreviewActivity : Activity() {
         MtFujiScene.ensureSeeded(applicationContext)
         loadEntries()
         loadCloudCatalog(false)
+        if (savedInstanceState == null && intent?.getStringExtra("extension_page") == "renderer") {
+            showRendererChoice()
+        }
     }
 
     private fun matchesCategory(category: String): Boolean {
@@ -363,6 +366,7 @@ class WallpaperPreviewActivity : Activity() {
     }
 
     private fun showSettingsMenu() {
+        val showRenderer = SceneExtension.available(this) || SceneExtension.selected(this)
         val frost = FrostConfigStore.get(this)
         val autoMulti = TransitionConfig.autoMultiStage(this)
         val musicVol = (WallpaperMusic.getMasterVolume(this) * 100f).roundToInt()
@@ -376,7 +380,10 @@ class WallpaperPreviewActivity : Activity() {
                     "壁纸音乐（${if (musicOn) "已开启" else "已关闭"}）",
                     "壁纸音乐音量（${musicVol}%）",
                     "运行状态（帧率与卡顿统计）",
-                    "导入 .mpkg / 图片 / 视频"
+                    "导入 .mpkg / 图片 / 视频",
+                    *if (showRenderer) arrayOf("场景渲染内核（" +
+                        (if (SceneExtension.selected(this) && SceneExtension.available(this)) "本机扩展" else "山野自研") + "）")
+                    else emptyArray()
                 )
             ) { _, which ->
                 when (which) {
@@ -390,10 +397,25 @@ class WallpaperPreviewActivity : Activity() {
                     3 -> showMusicVolumeDialog()
                     4 -> showPerfStatusDialog()
                     5 -> pickLocalMedia()
+                    6 -> showRendererChoice()
                 }
             }
             .setNegativeButton("取消", null)
             .show()
+    }
+
+    private fun showRendererChoice() {
+        val available = SceneExtension.available(this)
+        val options = if (available) arrayOf("山野自研（默认）", "Wallpaper Engine 本机扩展")
+            else arrayOf("山野自研（未检测到兼容的扩展）")
+        AlertDialog.Builder(this)
+            .setTitle("场景渲染内核")
+            .setSingleChoiceItems(options, if (available && SceneExtension.selected(this)) 1 else 0) { dialog, index ->
+                SceneExtension.select(this, index == 1 && SceneExtension.available(this))
+                dialog.dismiss()
+                toast("已切换场景内核，图片、视频和富士山不受影响")
+            }
+            .setNegativeButton("取消", null).show()
     }
 
     private fun showMusicVolumeDialog() {

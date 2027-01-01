@@ -6,6 +6,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class IslandBridgeLogicTest {
+    @Test fun voiceAndAutomationKeepIndependentBoundedReplies() {
+        val acks = IslandVerbAcks()
+        acks.record(0L, true)
+        acks.record(2L, false)
+        acks.record(1L, true)
+        acks.record(2L, true)
+        assertTrue(acks.result(0L) == null)
+        assertEquals(true, acks.result(1L))
+        assertEquals(false, acks.result(2L))
+        for (id in 3L..34L) acks.record(id, true)
+        assertTrue(acks.result(1L) == null)
+        assertTrue(acks.result(2L) == null)
+        assertEquals(true, acks.result(34L))
+    }
 
     @Test
     fun dispatch_legacyHelloStaysCompatible() {

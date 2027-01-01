@@ -3,6 +3,7 @@
 
     <!-- 语音识别要麦克风 -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" android:maxSdkVersion="29" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <!-- Android 14 起麦克风类型前台服务必须显式声明对应权限 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
@@ -21,6 +22,8 @@
 
     <!-- 桌面按包名探测/拉起本应用 -->
     <queries>
+        <package android:name="com.shanoye.extension.voice" />
+        <package android:name="com.shanoye.extension.cloud" />
         <package android:name="com.example.carlauncher" />
         <package android:name="com.autonavi.amapauto" />
         <package android:name="com.autonavi.minimap" />
@@ -40,6 +43,12 @@
         android:usesCleartextTraffic="false"
         android:requestLegacyExternalStorage="true"
         android:theme="@style/Theme.Voice">
+
+        <receiver android:name=".WakeBootReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
 
         <!-- 插件协议 v1：桌面问清单时补报"语音状态"卡和当前状态 -->
         <receiver
@@ -71,18 +80,28 @@
             </intent-filter>
         </receiver>
 
-        <!-- 语音主界面：从应用入口或语音快捷方式拉起 -->
+        <!-- 图标仅请求本次待命。首次可能出现系统麦克风授权框。 -->
         <activity
-            android:name=".VoiceActivity"
+            android:name=".VoiceLaunchActivity"
             android:exported="true"
-            android:launchMode="singleTask"
-            android:screenOrientation="landscape"
-            android:configChanges="orientation|screenSize|keyboardHidden|uiMode|density">
+            android:theme="@style/Theme.VoiceEntry"
+            android:excludeFromRecents="true"
+            android:taskAffinity="">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity android:name=".WakeBootActivity" android:exported="true"
+            android:permission="com.example.carlauncher.permission.ECOSYSTEM_IPC"
+            android:theme="@style/Theme.VoiceEntry"
+            android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity="" />
+        <!-- 顶栏图标显式打开设置，保留同签名扩展工具的回声消除深链。 -->
+        <activity android:name=".VoiceActivity" android:exported="true"
+            android:permission="com.example.carlauncher.permission.ECOSYSTEM_IPC"
+            android:launchMode="singleTask" android:screenOrientation="landscape"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode|density" />
 
         <!-- 后台监听服务：桌面唤起后收音，识别出的原始文字回传桌面 -->
         <service

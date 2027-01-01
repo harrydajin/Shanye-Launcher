@@ -136,6 +136,7 @@ class MainActivity : ComponentActivity() {
 
     /** 首次安装的 Root 说明弹窗（一次性，见 RootEnhancementNoticeDialog） */
     internal val rootNoticeVisible = mutableStateOf(false)
+    private val foreground = mutableStateOf(false)
     /** 首次启动的服务接入向导（一次性，见 ServiceOnboardingDialog） */
     internal val serviceOnboardingVisible = mutableStateOf(false)
 
@@ -252,6 +253,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        foreground.value = true
         // 记一笔"桌面在前台"。进程如果在这个状态下被杀（拔 U 盘时 vold 会对
         // 开着卷上文件的进程发 SIGTERM），下次起来时 CarApp 会据此把界面拉回来
         com.example.carlauncher.util.Heartbeat.markUi(this, true)
@@ -289,7 +291,14 @@ class MainActivity : ComponentActivity() {
         com.example.carlauncher.voice.VoiceLinkHub.attach(this)
     }
 
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        com.example.carlauncher.scene.SceneAssistant.interacted()
+    }
+
     override fun onPause() {
+        foreground.value = false
+        com.example.carlauncher.scene.SceneAssistant.interacted()
         super.onPause()
         com.example.carlauncher.util.Heartbeat.markUi(this, false)
         // 桌面退到后台说明地图已经起来了，"正在打开…"这行字该收了
@@ -433,12 +442,37 @@ class MainActivity : ComponentActivity() {
                 WeatherRepo.refreshAsync(this, force = true)
             }
             com.example.carlauncher.data.UsbStorage.refreshAsync(this, force = true)
-            scheduleRootNotice(450L)
+            continuePermissionSetup()
         }
+
+    private fun continuePermissionSetup() {
+        if (isDestroyed || isFinishing) return
+        if (NotifAccess.isGranted(this) || Prefs.isNotifPrompted(this)) {
+            scheduleRootNotice(450L)
+            return
+        }
+        Prefs.setNotifPrompted(this)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("显示导航进度和正在播放")
+            .setMessage("通知使用权允许山野桌面读取系统通知，用于导航、音乐和场景联动。可跳过，以后在「设置 → 系统」开启。")
+            .setNegativeButton("以后再说") { _, _ -> scheduleRootNotice(450L) }
+            .setOnCancelListener { scheduleRootNotice(450L) }
+            .setPositiveButton("去设置") { _, _ ->
+                returningFromNotificationSettings = true
+                NotifAccess.openSettings(this)
+            }.show()
+    }
+
+    private var returningFromNotificationSettings = false
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus) return
+        if (returningFromNotificationSettings) {
+            returningFromNotificationSettings = false
+            scheduleRootNotice(450L)
+        }
+        if (settledPage == Page.HOME) com.example.carlauncher.scene.SceneAssistant.onHome(this)
         // 下拉面板收起、系统弹窗关掉之后，状态栏有时会留在屏幕上，回来就再压一次
         WindowInsetsControllerCompat(window, window.decorView).apply {
             hide(WindowInsetsCompat.Type.systemBars())
@@ -497,8 +531,6 @@ class MainActivity : ComponentActivity() {
             }
         })
         // 语音接收器已在 CarApp 进程级注册，这里只在 onResume 把 Activity 交上去
-        // 文字层 NLU（HanLP）词典懒加载，开机后台预热，收到识别文字时不必等
-        com.example.carlauncher.voice.Nlu.warmUp()
         // 独占播放仲裁：正常情况下挂在通知监听服务上，这里再兜一次，
         // 防止通知监听还没连上时用户就点了音乐。
         runCatching { com.example.carlauncher.music.AudioArbiter.start(this) }
@@ -523,7 +555,7 @@ class MainActivity : ComponentActivity() {
                     androidx.compose.ui.unit.Density(base.density, base.fontScale * fontScale)
             ) {
                 CarTheme {
-                    // 显示字体跟着主题走：比亚迪声明了 Inter，山野没声明就保持系统字体。
+                    // 经典桌面使用 MiSans。未声明字体的主题沿用系统字体。
                     // 包在最外层一次，比在每个 Text 上写 family 靠谱 —— 界面里几百个
                     // Text 分散在十几个文件，漏一个就"半套字体"。
                     val themedFont = com.example.carlauncher.theme.LocalTheme.current.font
@@ -537,6 +569,12 @@ class MainActivity : ComponentActivity() {
                             CarRootV2(pageState = currentPage)
                             // 自己画的轻提示：压在桌面最上层，2 秒后自己淡出
                             HomeHintLayer(homeHint)
+                            com.example.carlauncher.ui.UpdateHint(
+                                foreground.value && currentPage.value == Page.HOME &&
+                                    !rootNoticeVisible.value && !serviceOnboardingVisible.value &&
+                                    AppEndpoints.serviceOnboardingDone(this@MainActivity),
+                                Modifier.align(androidx.compose.ui.Alignment.BottomCenter)
+                            )
                         }
                     }
                 }
@@ -585,28 +623,27 @@ class MainActivity : ComponentActivity() {
         window.decorView.post {
             if (MusicPanel.isOn(this) && MusicPanel.canDraw(this)) MusicPanel.start(this)
 
-            // 通知使用权是"沉默权限"，不授权就收不到高德导航通知，卡片会一直停在
-            // "准备出发"。第一次装完主动把人送到设置页，之后不再打扰，
-            // 卡片上留一个可点状态兜底。
-            if (!NotifAccess.isGranted(this) && !Prefs.isNotifPrompted(this)) {
-                Prefs.setNotifPrompted(this)
-                Toast.makeText(this, "请打开「${getString(R.string.app_name)}」的通知使用权，用于显示导航进度", Toast.LENGTH_LONG).show()
-                NotifAccess.openSettings(this)
-            }
-
-            // 运行时权限只自动申请一次；定位授权后顺带记录主题模式需要的位置
+            // Explain runtime permissions before requesting them. The notification settings
+            // prompt follows the result, so it cannot race the system permission sheet.
             if (!Prefs.corePermissionsPrompted(this)) {
                 Prefs.setCorePermissionsPrompted(this)
                 val missing = com.example.carlauncher.util.DeviceProfile.missingCorePermissions(this)
                 if (missing.isNotEmpty()) {
-                    corePermissionsLauncher.launch(missing.toTypedArray())
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle("按需开启桌面功能")
+                        .setMessage(com.example.carlauncher.util.DeviceProfile.permissionSummary(this) +
+                            "\n\n电话和蓝牙用于显示连接状态、触发场景。媒体权限用于本地音乐，位置用于天气和昼夜主题，通知用于后台状态。跳过后可在「关于桌面 → 设备适配」补开。")
+                        .setPositiveButton("逐项授权") { _, _ -> corePermissionsLauncher.launch(missing.toTypedArray()) }
+                        .setNegativeButton("跳过") { _, _ -> continuePermissionSetup() }
+                        .setOnCancelListener { continuePermissionSetup() }
+                        .show()
                 } else {
                     if (hasLocationPermission()) captureThemeLocation()
-                    scheduleRootNotice(900L)
+                    continuePermissionSetup()
                 }
             } else {
                 if (hasLocationPermission()) captureThemeLocation()
-                scheduleRootNotice(900L)
+                continuePermissionSetup()
             }
 
             // 冷启动把上次放在主格里的应用恢复回来。
@@ -2088,7 +2125,7 @@ private fun CarRootV2(pageState: MutableState<Page>) {
                         com.example.carlauncher.util.VirtualPane.leaveContainer(ctx, pkg)
                     }
                     android.os.Handler(android.os.Looper.getMainLooper()).post {
-                        AppRepository.launch(ctx, pkg)
+                        AppRepository.launchFromTap(ctx, pkg)
                     }
                 }.apply { isDaemon = true; name = "full-stale-pane" }.start()
                 return
@@ -2096,7 +2133,7 @@ private fun CarRootV2(pageState: MutableState<Page>) {
             RunningApps.note(pkg)
             focused = false
             page = Page.HOME
-            AppRepository.launch(ctx, pkg)
+            AppRepository.launchFromTap(ctx, pkg)
         }
 
         /** 兼容旧调用点 */
@@ -2158,7 +2195,7 @@ private fun CarRootV2(pageState: MutableState<Page>) {
             focused = false
             RunningApps.note(pkg)
             page = Page.HOME
-            runCatching { AppRepository.launch(ctx, pkg) }
+            runCatching { AppRepository.launchFromTap(ctx, pkg) }
         }
 
         /**
@@ -2596,7 +2633,10 @@ private fun CarRootV2(pageState: MutableState<Page>) {
                     // 语音确认要等实际页面到位，避免仅改了目标页就播报成功。
                     LaunchedEffect(pagerState) {
                         snapshotFlow { pagerState.settledPage }.collect { index ->
-                            (ctx as? MainActivity)?.settledPage = swipePages.getOrNull(index)
+                            (ctx as? MainActivity)?.let { host ->
+                                host.settledPage = swipePages.getOrNull(index)
+                                if (host.settledPage == Page.HOME) com.example.carlauncher.scene.SceneAssistant.onHome(host)
+                            }
                         }
                     }
                     // 手动滑页 → 底栏高亮跟着走（设置页盖着时不动它）
@@ -3153,7 +3193,7 @@ private fun CarRootV2(pageState: MutableState<Page>) {
                 AppEndpoints.setServiceMode(ctx, com.example.carlauncher.net.ServiceMode.OFFLINE)
                 AppEndpoints.markServiceOnboardingDone(ctx)
                 serviceOnboardingVisible.value = false
-                Toast.makeText(ctx, "已设为仅本地模式，可在「设置 → 账号」中修改", Toast.LENGTH_LONG).show()
+                Toast.makeText(ctx, "已设为仅本地模式，可在「设置 → 云端服务」中修改", Toast.LENGTH_LONG).show()
             },
             onDismiss = {
                 AppEndpoints.markServiceOnboardingDone(ctx)

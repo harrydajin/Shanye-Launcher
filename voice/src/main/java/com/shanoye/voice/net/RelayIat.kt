@@ -201,7 +201,8 @@ object RelayIat {
             }
             val recStartedAt = System.currentTimeMillis()
 
-            val factory = javax.net.ssl.SSLSocketFactory.getDefault() as javax.net.ssl.SSLSocketFactory
+            val factory = com.example.carshared.LocalServiceTls.factory(ctx, asrUrl)
+                ?: SSLSocketFactory.getDefault() as SSLSocketFactory
             val client = WsClient(
                 url = asrUrl,
                 onOpen = {
@@ -347,8 +348,8 @@ object RelayIat {
             if (error == null) {
                 val raw = t.message.orEmpty()
                 error = when {
-                    raw.contains("403") || raw.contains("401") ->
-                        setError("login_required", "云端识别鉴权失败，请重新登录账号")
+                    raw.contains("401") -> setError("login_required", com.example.carshared.ServiceConfigWire.LOGIN_OR_SELF_HOSTED)
+                    raw.contains("403") -> setError("access_denied", com.example.carshared.ServiceConfigWire.ACCESS_DENIED)
                     raw.contains("429") || raw.contains("Too Many", ignoreCase = true) ->
                         setError("rate_limited", "语音识别请求过于频繁，请稍后再试")
                     raw.contains("握手失败") ->

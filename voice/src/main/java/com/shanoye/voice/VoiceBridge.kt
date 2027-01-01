@@ -189,7 +189,7 @@ object VoiceBridge {
 
     /** 只认两个已知值；当前构建未配置 libaec.so 时一律回落到 Speex */
     fun normalizeEngine(value: String?): String =
-        if (BuildConfig.HAS_UNISOUND_AEC && value == AEC_UNISOUND) AEC_UNISOUND else AEC_SPEEX
+        if (VoiceNative.unisound && value == AEC_UNISOUND) AEC_UNISOUND else AEC_SPEEX
 
     /** 当前 AEC 方案（存在语音 APP 自己的偏好里，不依赖桌面配置） */
     fun aecEngine(ctx: Context): String =

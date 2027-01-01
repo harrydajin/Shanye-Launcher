@@ -184,6 +184,7 @@ object NavEngine {
 
     private fun goFavorite(ctx: Context, home: Boolean): Boolean {
         val ok = sendFavorite(ctx, home)
+        if (ok) com.example.carlauncher.scene.SceneHabits.requested(home)
         if (ok && current(ctx) == NavApp.AMAP_AUTO) AmapStatus.routeSubmitted()
         return ok
     }
@@ -359,6 +360,7 @@ object NavEngine {
         name: String,
         from: Pair<Double, Double>? = null
     ): Boolean {
+        com.example.carlauncher.scene.SceneHabits.cancel()
         val app = current(ctx)
         val encoded = Uri.encode(name)
         // 同 search：容器里那份活着就直接让它自己算路，省掉整条启动流程

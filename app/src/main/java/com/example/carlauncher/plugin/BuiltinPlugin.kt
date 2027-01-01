@@ -49,6 +49,7 @@ object BuiltinPlugin {
     private var started = false
     private var appCtx: Context? = null
     private var vehicle: VehicleDataBridge.Snapshot? = null
+    internal val sceneObd = kotlinx.coroutines.flow.MutableStateFlow<VehicleDataBridge.Snapshot?>(null)
     private var vehicleKinds: List<VehicleDataBridge.Kind> = emptyList()
 
     /** 供设置页直接观察；放在主线程更新，读侧 Compose 自动重组 */
@@ -176,6 +177,7 @@ object BuiltinPlugin {
             return
         }
         vehicle = merged
+        sceneObd.value = merged.takeIf { obd }
         val kinds = VehicleDataBridge.kindsOf(merged)
         if (kinds != vehicleKinds) {
             vehicleKinds = kinds
@@ -190,6 +192,7 @@ object BuiltinPlugin {
 
     private fun clearVehicle() {
         vehicle = null
+        sceneObd.value = null
         if (vehicleKinds.isNotEmpty()) {
             vehicleKinds = emptyList()
             registerManifest(emptyList())

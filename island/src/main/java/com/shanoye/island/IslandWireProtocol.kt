@@ -21,6 +21,7 @@ object IslandWireProtocol {
     const val CAP_BUBBLE = "bubble"
     /** 灵动岛支持接收宿主下发的界面控制指令（语音收起/展开/保持展开/歌词开关） */
     const val CAP_HOST_VERB = "host_verb"
+    const val CAP_TRIP_LYRICS = "trip_lyrics"
     /** 宿主在 HELLO 握手后主动下发实例号，灵动岛据此绑定唯一宿主实例 */
     const val CAP_HOST_BINDING = "host_binding"
 
@@ -34,6 +35,7 @@ object IslandWireProtocol {
         CAP_MEDIA_EXTRAPOLATE,
         CAP_BUBBLE,
         CAP_HOST_VERB,
+        CAP_TRIP_LYRICS,
         CAP_HOST_BINDING
     )
 

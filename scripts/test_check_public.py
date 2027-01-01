@@ -1,10 +1,36 @@
 """Regression cases for the DEX exception and excluded release assets."""
+import hashlib
+import io
 import struct
+import zipfile
+from unittest.mock import patch
 import unittest
 from check_public import scan
 
 
 class ReleaseChecks(unittest.TestCase):
+    def test_misans_only_in_attributed_launcher_resources(self):
+        font = b"\x00\x01\x00\x00fixture"
+        def apk(package, credit, path):
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w") as z:
+                z.writestr("AndroidManifest.xml", package.encode("utf-16-le"))
+                z.writestr("classes.dex", credit.encode())
+                z.writestr(path, font)
+            return buf.getvalue()
+        with patch("check_public.MISANS_SHA256", hashlib.sha256(font).hexdigest()):
+            errors = set()
+            scan("app/renamed.ttf", font, errors)
+            self.assertTrue(errors)
+            home, credit = "com.example.carlauncher", "MiSans · 小米"
+            for pkg, notice, path, blocked in (
+                (home, credit, "res/9A.ttf", False), (home, credit, "res/font/misans_vf.ttf", False),
+                (home, "", "res/9A.ttf", True), ("other", credit, "res/9A.ttf", True),
+                (home, credit, "assets/font.ttf", True)):
+                errors = set()
+                scan("APK!/app.apk", apk(pkg, notice, path), errors, 1)
+                self.assertEqual(bool(errors), blocked, errors)
+
     def test_annotation_indices_and_real_addresses(self):
         # Kotlin metadata in the wallpaper release references getMistColor,
         # getMistDensity and getMode in sequence. The bytes resemble an address.
@@ -40,6 +66,8 @@ class ReleaseChecks(unittest.TestCase):
 
     def test_restricted_media(self):
         for name in ("lib/arm64-v8a/libscenejni.so", "res/font/misans_vf.ttf",
+                     "lib/armeabi-v7a/libaec.so", "APK!/assets/shanye/service.txt",
+                     "app/src/main/assets/shanye/service.txt", "APK!/assets/Private-cloud.apk",
                      "src/main/assets/fonts/test.otf", "APK!/assets/a.mpkg"):
             errors = set()
             scan(name, b"", errors, 1)

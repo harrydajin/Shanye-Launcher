@@ -11,10 +11,6 @@ public class AEC {
 
     int a;
 
-    static {
-        System.loadLibrary("aec");
-    }
-
     public AEC(int sampleRate, int channel) {
         this.a = init(sampleRate, channel);
     }

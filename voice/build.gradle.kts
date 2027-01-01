@@ -33,14 +33,7 @@ if (!hasReleaseSigning && !allowDebugReleaseSigning) {
 }
 // 账号通过用户名密码/扫码登录；构建期不再注入任何内置账号凭证，ASR 使用桌面共享的登录会话。
 
-// 云知声 AEC（libaec.so）为闭源库，不随仓库分发。默认探测不纳入版本管理的
-// third_party_private/voice/jniLibs；也可通过 keystore.properties 的 unisoundJniLibDir
-// 或环境变量 CARCLOUD_UNISOUND_AEC_LIB_DIR 指向包含 armeabi-v7a/libaec.so 的目录。
-val unisoundJniLibDirRaw = (localProps.getProperty("unisoundJniLibDir")
-    ?: System.getenv("CARCLOUD_UNISOUND_AEC_LIB_DIR")
-    ?: "third_party_private/voice/jniLibs").trim()
-val unisoundJniLibDir = rootProject.file(unisoundJniLibDirRaw).absolutePath
-val hasUnisoundAec = File(unisoundJniLibDir, "armeabi-v7a/libaec.so").isFile
+// Optional AEC extensions are installed separately. Never merge private JNI directories.
 
 val verifyOfflineAsr by tasks.registering {
     val assets = file("src/main/assets/offline")
@@ -77,16 +70,23 @@ android {
     compileSdk = 34
     ndkVersion = "26.1.10909125"
 
+    // Independent, directly installable APKs. Keep the same versionCode so a
+    // device can update from the universal package without changing channels.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            isUniversalApk = true
+        }
+    }
+
     defaultConfig {
         applicationId = "com.shanoye.voice"
         minSdk = 26
         targetSdk = 34
-        versionCode = 72
-        versionName = "1.0.71"
-        // 云知声 libaec.so 只提供 32 位 armeabi-v7a；AIKit/Vosk/JNA 的 AAR 都带 v7a，
-        // 整套语音 APK 统一出 32 位，避免同一个 APK 里混两个 ABI 触发加载冲突。
-        ndk { abiFilters += listOf("armeabi-v7a") }
-        buildConfigField("boolean", "HAS_UNISOUND_AEC", hasUnisoundAec.toString())
+        versionCode = 76
+        versionName = "1.0.75"
 
         externalNativeBuild {
             cmake {
@@ -105,9 +105,6 @@ android {
     sourceSets {
         getByName("main") {
             java.srcDir("$rootDir/shared/src/main/java")
-            if (hasUnisoundAec) {
-                jniLibs.srcDir(unisoundJniLibDir)
-            }
         }
     }
 
@@ -161,6 +158,8 @@ android {
             "/META-INF/DEPENDENCIES",
             "kotlin-tooling-metadata.json"
         )
+        // The JNA AAR includes retired ABIs which lack speech libraries.
+        jniLibs.excludes += setOf("**/armeabi/**", "**/mips/**", "**/mips64/**", "**/libaec.so")
         jniLibs.useLegacyPackaging = true
     }
 }

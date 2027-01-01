@@ -1,5 +1,7 @@
 package com.shanoye.island
 
+import com.shanoye.uikit.DrivingSamples
+
 /**
  * 灵动岛纯逻辑：不依赖 Android/Compose，便于 JVM 单测直接覆盖。
  */
@@ -288,21 +290,16 @@ object NavMidLogic {
      * 限速/电子眼只在导航态使用高德 10001 数据，过期/缺失自动隐藏。
      */
     fun detailInfo(nav: IslandNav, nowMs: Long, carSpeedKph: Float? = null): NavMidDetail {
-        val carSpeed = carSpeedKph
-            ?.takeIf { it.isFinite() && it >= 0f }
-            ?.toInt()
-            ?.coerceIn(0, 300)
         val driving = nav.active || nav.cruising
-        val navSpeed = if (driving) nav.curSpeed.takeIf { it in 0..300 } else null
-        val speed = when {
-            carSpeed != null && carSpeed > 0 -> carSpeed
-            navSpeed != null -> navSpeed
-            carSpeed != null -> carSpeed
-            else -> null
-        }
-        val limit = if (driving) nav.limitedSpeed.takeIf { it in 5..300 } else null
+        val at = nav.measurementAt
+        // 老桌面没有采样时间，沿用其清理策略。
+        val measurementFresh = driving && (at == 0L || DrivingSamples.fresh(at, nowMs, DrivingSamples.ROAD_MS))
+        val speedFresh = driving && (at == 0L || DrivingSamples.fresh(at, nowMs, DrivingSamples.SPEED_MS))
+        val carSpeed = carSpeedKph?.takeIf { it.isFinite() && it in 0f..300f }?.toInt()
+        val speed = carSpeed ?: nav.curSpeed.takeIf { speedFresh && it in 0..300 }
+        val limit = nav.limitedSpeed.takeIf { measurementFresh && it in 5..300 }
         val over = speed != null && limit != null && speed > limit
-        val camera = if (driving && nav.cameraDist >= 0) {
+        val camera = if (measurementFresh && nav.cameraDist >= 0) {
             val kind = when (nav.cameraType) {
                 1015 -> "测速"
                 1017 -> "监控"
@@ -324,6 +321,7 @@ object NavMidLogic {
                 .take(16)
         } else emptyList()
         return NavMidDetail(
+            // 有效零速阻止回退到地图旧值，但停车时沿用原来隐藏速度徽标的约定。
             speedKph = speed?.takeIf { it > 0 },
             speedLimitKph = limit,
             overLimit = over,
@@ -351,7 +349,9 @@ object TrafficUiLogic {
     fun lightFresh(nav: IslandNav, nowMs: Long): Boolean {
         if (nav.trafficColor.isBlank() || nav.trafficUpdatedAt <= 0L) return false
         val age = nowMs - nav.trafficUpdatedAt
-        return age in 0..LIGHT_FRESH_MS
+        // 倒计时到零最多保留一秒。缺少下一帧时撤掉过期灯色，不猜测红绿灯变化。
+        return age in 0..LIGHT_FRESH_MS &&
+            (nav.trafficSeconds < 0 || age / 1000L <= nav.trafficSeconds)
     }
 
     fun roadFresh(nav: IslandNav, nowMs: Long): Boolean {
@@ -537,6 +537,16 @@ object PanelLayout {
 
     fun overviewHeightDp(screenHdp: Float): Float =
         minOf(OVERVIEW_H_DP, maxExpandedHeightDp(screenHdp))
+
+    /** 先留足转向、距离和倒计时的空间。车道按整组展示，避免截掉一边后误读位置。 */
+    fun guidanceLaneWidth(width: Float, count: Int, arrow: Float, signal: Float): Float {
+        if (count <= 0) return 0f
+        val turnSpace = if (arrow > 0f) arrow + 8f else 0f
+        val lightSpace = if (signal > 0f) signal + (if (width < 425f) 8f else 14f) else 0f
+        val available = width - turnSpace - lightSpace - 8f - 108f
+        val target = minOf(navMidLaneWidthDp(count), width * (if (signal > 0f) .36f else .46f), available)
+        return if (target >= count * 14f) target else 0f
+    }
 
     /** 车道块宽度：少车道收窄把空间让给文字，多车道加宽到上限后内部等比缩小 */
     fun navMidLaneWidthDp(laneCount: Int): Float {

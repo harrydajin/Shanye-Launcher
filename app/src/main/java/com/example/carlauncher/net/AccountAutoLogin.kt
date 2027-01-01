@@ -51,6 +51,8 @@ object AccountAutoLogin {
         }
 
         if (epoch != AppEndpoints.authEpoch || base.isBlank()) return@withLock AutoLoginResult.Skipped
+        if (ServiceProbe.access(c, base, AppEndpoints.voiceBase(c).isNotBlank()) != ServiceProbe.Access.REQUIRED ||
+            epoch != AppEndpoints.authEpoch) return@withLock AutoLoginResult.Skipped
         val model = runCatching { Build.MODEL }.getOrDefault("").trim().ifBlank { "Android 设备" }
         when (val result = AccountClient.loginWithPassword(c, base, savedUser, savedPass, model, "android")) {
             is PasswordLoginResult.Ok -> {

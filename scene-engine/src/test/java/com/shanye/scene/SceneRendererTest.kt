@@ -326,6 +326,21 @@ class SceneRendererTest {
         assertEquals(2f,SceneGraph.daylightStage(23f),0f)
     }
 
+    @Test fun scrollAndWaterTimingUseTheirOwnUnits() {
+        val result = plan("""{"image":"m.json","effects":[
+            {"file":"effects/scroll/effect.json","passes":[{"constantshadervalues":{"speedx":0.2,"speedy":-0.5,"repeat":"1 2"}}]},
+            {"file":"effects/waterripple/effect.json","passes":[{"constantshadervalues":{"animationspeed":0.1,"scrollspeed":0.05}}]},
+            {"file":"effects/waterwaves/effect.json","passes":[{"constantshadervalues":{"speed":-0.8}}]},
+            {"file":"effects/shake/effect.json","passes":[{"constantshadervalues":{"speed":0}}]}]}""")
+        val fx = result.layers.first().effects
+        assertEquals(25f,1f/fx[0].a[0],.00001f)
+        assertEquals(-.25f,fx[0].a[1],.00001f)
+        assertEquals(.01f,fx[1].a[1],.00001f)
+        assertEquals(.0025f,fx[1].b[1],.00001f)
+        assertEquals(-.8f,fx[2].a[1],.00001f)
+        assertEquals(0f,fx[3].a[1],0f)
+    }
+
     @Test fun normalMapAndGeneratedCloudsStayInLayerOrder() {
         val result = plan("""{"image":"m.json","effects":[{"file":"effects/waterripple/effect.json",
             "passes":[{"textures":[null,"masks/water","waves"]}]}]},

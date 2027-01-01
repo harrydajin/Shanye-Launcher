@@ -195,7 +195,7 @@ object DeviceProfile {
     fun permissionSummary(ctx: Context): String {
         val missing = missingCorePermissions(ctx)
         return if (missing.isEmpty()) "已授权"
-        else "待授权：" + missing.distinct().joinToString("、") { permissionLabel(it) }
+        else "待授权：" + missing.map { permissionLabel(it) }.distinct().joinToString("、")
     }
 
     fun diagnostics(ctx: Context, rooted: Boolean?): String {
@@ -227,7 +227,7 @@ object DeviceProfile {
                     if (AppEndpoints.updateManifestUrl(ctx).isBlank()) "未配置更新源" else "已配置"
                 }）"
             )
-            appendLine("工具源：${if (AppEndpoints.toolsBase(ctx).isBlank()) "未启用" else "已配置"}")
+            appendLine("工具源：${if (AppEndpoints.toolsBase(ctx).isBlank()) "GitHub（手动）" else "自建"}")
             append("壁纸云库：${if (AppEndpoints.wallpapersBase(ctx).isBlank()) "未启用" else "已配置"}")
         }
     }

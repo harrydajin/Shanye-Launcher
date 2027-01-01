@@ -300,7 +300,7 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
 
         // ---- 左侧一级分类 Tab + 右侧二级 Tab + 内容：东西按类分开，不再一长条往下堆 ----
         // `--ei tab 2 --ei sub 1` 可以直接落到某一栏的某个二级页，调试和截图用
-        val tabNames = listOf("账号", "桌面", "外观", "组件", "高级功能", "工具", "关于桌面", "常用")
+        val tabNames = listOf("云端服务", "桌面", "外观", "组件", "高级功能", "工具", "关于桌面", "常用")
         // 每个一级栏目的二级页；分段顺序与下面 when 里的分页顺序一一对应。
         // 只有一段的栏目（账号、工具）不显示二级 Tab，避免多出一行占地方。
         val subTabsByTab = listOf(
@@ -308,7 +308,7 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
             listOf("布局", "底栏", "顶栏"),
             listOf("壁纸", "主题", "歌词", "屏幕"),
             listOf("应用容器", "导航卡片", "音乐卡片"),
-            listOf("系统", "语音助手", "插件"),
+            listOf("系统", "语音助手", "插件", "场景助手"),
             emptyList(),
             listOf("本机信息", "设备适配", "更新", "配置"),
             emptyList()
@@ -1732,7 +1732,18 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
         // ---- 工具：可选的小应用，桌面只管下载和打开 ----
         val secTools: @Composable () -> Unit = {
             Column(Modifier.fillMaxWidth()) {
-                // 单个工具的安装/打开行。check 已在进入时统一拉过一遍
+                val github = AppEndpoints.toolsBase(ctx).isBlank()
+                val busy = ToolInstaller.state.values.any { it.busy }
+                // Refresh local packages when returning from Android's installer. This never checks the network.
+                val owner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+                var revision by remember { mutableStateOf(0) }
+                androidx.compose.runtime.DisposableEffect(owner) {
+                    val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                        if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) revision++
+                    }
+                    owner.lifecycle.addObserver(observer)
+                    onDispose { owner.lifecycle.removeObserver(observer) }
+                }
                 @Composable
                 fun toolRow(
                     tool: ToolInstaller.Tool,
@@ -1742,12 +1753,12 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                     missingHint: String,
                     missingToast: String,
                 ) {
-                    LaunchedEffect(Unit) { ToolInstaller.check(ctx, tool) }
                     val ts = ToolInstaller.state[tool.id] ?: ToolInstaller.UiState()
-                    val local = if (ts.localCode > 0L) ts.localCode
-                        else ToolInstaller.installedCode(ctx, tool.pkg)
+                    val (local, localName) = remember(tool.id, revision, ts.busy) {
+                        ToolInstaller.installedCode(ctx, tool.pkg) to ToolInstaller.installedName(ctx, tool.pkg)
+                    }
                     val installed = local > 0L
-                    val needUpdate = ts.remote?.let { it.versionCode > local } == true
+                    val needUpdate = ts.remote?.isNewer(local, localName) == true
 
                     ToolRow(
                         packageName = tool.pkg,
@@ -1756,20 +1767,19 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                         title = title,
                         desc = when {
                             ts.busy -> ts.text
-                            installed && needUpdate ->
-                                "本机 ${ToolInstaller.installedName(ctx, tool.pkg)}，可更新到 ${ts.remote?.versionName.orEmpty()}"
-                            installed ->
-                                "已装 ${ToolInstaller.installedName(ctx, tool.pkg)}，$installedHint"
                             ts.checked -> ts.text
+                            installed && !needUpdate -> "已装 $localName，$installedHint"
                             else -> missingHint
                         },
                         action = when {
                             ts.busy -> if (ts.progress >= 0) "${ts.progress}%" else "…"
                             installed && needUpdate -> "更新"
                             installed -> "打开"
+                            ts.incompatible -> "不兼容"
+                            ts.checked && ts.remote == null -> "重试"
                             else -> "安装"
                         },
-                        actionOn = !ts.busy,
+                        actionOn = !ts.busy && (installed || !ts.incompatible),
                         progress = if (ts.busy) ts.progress else -1
                     ) {
                         scope.launch {
@@ -1779,15 +1789,11 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                                 }
                                 return@launch
                             }
-                            if (!AppEndpoints.updateEnabled(ctx)) {
-                                ToolInstaller.check(ctx, tool)
-                                Toast.makeText(ctx, "未配置更新与工具源，无法检查或下载工具", Toast.LENGTH_LONG).show()
-                                return@launch
-                            }
-                            if (ToolInstaller.state[tool.id]?.checked != true) ToolInstaller.check(ctx, tool)
+                            if (ToolInstaller.state[tool.id]?.remote == null) ToolInstaller.check(ctx, tool)
                             val s = ToolInstaller.state[tool.id] ?: ToolInstaller.UiState()
                             val cur = ToolInstaller.installedCode(ctx, tool.pkg)
-                            val need = cur == 0L || (s.remote?.let { it.versionCode > cur } == true)
+                            val info = s.remote ?: return@launch
+                            val need = info.isNewer(cur, ToolInstaller.installedName(ctx, tool.pkg))
                             if (need) {
                                 ToolInstaller.downloadAndInstall(ctx, tool)
                             } else if (!ToolInstaller.openTool(ctx, tool)) {
@@ -1798,6 +1804,44 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                 }
 
                 Section("车机工具") {
+                    val mixed = remember(revision) { ToolInstaller.tools.any { ToolInstaller.otherSigner(ctx, it) } }
+                    if (mixed) {
+                        val migration = ToolInstaller.migration
+                        val s = ToolInstaller.state[migration.id]
+                        val ready = ToolInstaller.isInstalled(ctx, migration.pkg) && !ToolInstaller.otherSigner(ctx, migration)
+                        SettingRow(
+                            title = "检测到与桌面签名不同的工具",
+                            desc = s?.text ?: "请先备份。山野迁移仅处理已知个人版，每次卸载都需要你确认。",
+                            state = when {
+                                s?.busy == true -> if (s.progress >= 0) "${s.progress}%" else "检查中"
+                                ready -> "打开迁移"
+                                github -> "安装说明"
+                                else -> "获取迁移包"
+                            }, ok = ready
+                        ) {
+                            if (!busy) scope.launch {
+                                if (ready && !ToolInstaller.otherSigner(ctx, migration)) {
+                                    ToolInstaller.openTool(ctx, migration)
+                                } else if (github) {
+                                    Toast.makeText(ctx, "请用 U 盘安装独立的「山野迁移」，或先配置云端服务。", Toast.LENGTH_LONG).show()
+                                } else {
+                                    ToolInstaller.check(ctx, migration)
+                                    if (ToolInstaller.state[migration.id]?.remote != null)
+                                        ToolInstaller.downloadAndInstall(ctx, migration)
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                    }
+                    SettingRow(
+                        title = "检查工具更新",
+                        desc = if (github) "从 GitHub 获取稳定版，手动检查或安装时联网，无需登录"
+                            else "优先云端。缺包、无权访问或无法连接时，单独从 GitHub 查找社区版。",
+                        state = if (busy) "进行中" else "检查", ok = !busy
+                    ) {
+                        if (!busy) scope.launch { ToolInstaller.checkAll(ctx) }
+                    }
+                    Spacer(Modifier.height(12.dp))
                     val voice = ToolInstaller.tool("voice")!!
                     toolRow(
                         tool = voice,
@@ -1870,7 +1914,7 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
             Section("桌面语音助手") {
                 SettingRow(
                     title = "语音助手",
-                    desc = if (installed) "管理唤醒词、语音识别和音乐联动"
+                    desc = if (installed) "点击启动后台待命，点桌面顶栏语音图标进入设置"
                     else "还没装，装好后从应用页打开语音助手",
                     state = if (installed) "已安装" else "未安装",
                     ok = installed
@@ -1897,7 +1941,7 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                     autoTick++
                     if (!autoOn) {
                         VoiceBridge.resumeWakeIfNeeded(ctx)
-                        Toast.makeText(ctx, "已开启：桌面可见时自动启动语音唤醒", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(ctx, "已开启语音自动启动", Toast.LENGTH_SHORT).show()
                     } else {
                         VoiceBridge.stopWakeListen(ctx)
                         Toast.makeText(ctx, "已关闭自动启动，可在语音助手里重新开启", Toast.LENGTH_SHORT).show()
@@ -1907,10 +1951,12 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
         }
 
         val secAboutInfo: @Composable () -> Unit = {
+                ProjectAbout(version)
                 Section(null) {
                     val snap = DeviceProfile.snapshot(ctx)
-                    InfoLine("应用名", ctx.getString(com.example.carlauncher.R.string.app_name))
-                    InfoLine("版本", version)
+                    if (com.example.carlauncher.BuildConfig.MISANS_FONT != 0) {
+                        InfoLine("经典桌面字体", "MiSans · 小米")
+                    }
                     InfoLine("包名", ctx.packageName)
                     InfoLine(
                         "root 权限",
@@ -1968,7 +2014,7 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                 SettingRow(
                     title = "运行时权限",
                     desc = if (missingPerms.isEmpty()) "电话、蓝牙、通知、媒体、位置均已授权"
-                    else "部分权限未授予，状态栏/音乐/U盘/天气可能降级；点击打开应用权限设置",
+                    else com.example.carlauncher.util.DeviceProfile.permissionSummary(ctx) + "。点此打开应用权限设置",
                     state = if (missingPerms.isEmpty()) "已授权" else "去处理",
                     ok = missingPerms.isEmpty()
                 ) {
@@ -2074,17 +2120,17 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                     else -> "需要登录账号，或者使用自己的服务"
                 }
                 SettingRow(
-                    title = "账号与云端服务",
-                    desc = "默认仅本地。前往账号页配置自己的 HTTPS 服务并登录。",
+                    title = "服务地址与访问权限",
+                    desc = "配置 HTTPS 地址后即可访问，服务器要求时再登录。",
                     state = stateText,
-                    ok = loggedIn
+                    ok = serviceMode == ServiceMode.CUSTOM || loggedIn
                 ) {
                     tab = 0
                     subTab = 0
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "独立应用（语音、壁纸等）会通过同签名共享配置自动跟随账号登录会话，不需要重复登录。",
+                    "同签名的语音、壁纸等应用会自动跟随桌面的服务配置和访问权限。",
                     color = t.textTertiary,
                     fontSize = 13.sp,
                     lineHeight = 19.sp
@@ -2152,9 +2198,10 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
         // 服务器只放一个 /car/version.json 和一个 app.apk，发布用 tools/publish_apk.py
         val secUpdate: @Composable () -> Unit = {
                 val up = Updater.state.value
-                val updateReady = AppEndpoints.updateEnabled(ctx)
+                val github = !AppEndpoints.updateEnabled(ctx)
                 Section(null) {
-                    SettingRow(
+                    UpdateHintSetting()
+                    if (!github) SettingRow(
                         title = "更新通道",
                         desc = if (updateChannel == AppEndpoints.CHANNEL_STABLE)
                             "稳定版：跟随 /car/version.json"
@@ -2177,36 +2224,18 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                     }
                     SettingRow(
                         title = "检查更新",
-                        desc = if (!updateReady)
-                            com.example.carlauncher.net.CloudAccess.blockedMessage(ctx)
-                                ?: "未配置更新源：当前为仅本地模式，或自建服务未填写「更新与工具」地址"
-                        else up.text,
+                        desc = if (github && !up.checked && !up.busy) "点按后从 GitHub 检查社区稳定版，无需登录" else up.text,
                         state = when {
-                            !updateReady -> "未配置"
                             up.busy && up.progress >= 0 -> "${up.progress}%"
                             up.busy -> "进行中"
                             up.hasUpdate -> "下载安装"
                             else -> "检查"
                         },
-                        ok = updateReady && (up.hasUpdate || !up.checked)
+                        ok = !up.busy
                     ) {
-                        if (!updateReady) {
-                            val blockedMsg = com.example.carlauncher.net.CloudAccess.blockedMessage(ctx)
-                                ?: "未配置更新源：当前为仅本地模式，或自建服务未填写更新与工具地址"
-                            Updater.state.value = Updater.UiState(
-                                busy = false,
-                                text = blockedMsg,
-                                checked = true
-                            )
-                            Toast.makeText(ctx, blockedMsg, Toast.LENGTH_LONG).show()
-                        } else {
-                            scope.launch {
-                                if (Updater.state.value.hasUpdate) {
-                                    Updater.downloadAndInstall(ctx)
-                                } else {
-                                    Updater.check(ctx)
-                                }
-                            }
+                        scope.launch {
+                            if (Updater.state.value.hasUpdate) Updater.downloadAndInstall(ctx)
+                            else Updater.check(ctx)
                         }
                     }
                 }
@@ -2449,7 +2478,8 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                         4 -> when (curSub) {
                             0 -> secSystem()
                             1 -> secVoice()
-                            else -> secPlugin()
+                            2 -> secPlugin()
+                            else -> SceneSettings(contentScroll)
                         }
                         5 -> secTools()
                         else -> when (curSub) {
@@ -2928,7 +2958,7 @@ private fun ToolRow(
         Column(Modifier.weight(1f)) {
             Text(title, color = t.textPrimary, fontSize = 17.sp)
             Spacer(Modifier.height(3.dp))
-            Text(desc, color = t.textTertiary, fontSize = 13.sp, lineHeight = 18.sp)
+            Text(desc, color = t.textSecondary, fontSize = 13.sp, lineHeight = 18.sp)
             if (progress >= 0) {
                 Spacer(Modifier.height(7.dp))
                 LinearProgressIndicator(
@@ -2946,13 +2976,13 @@ private fun ToolRow(
         Box(
             Modifier
                 .clip(RoundedCornerShape(12.dp))
-                .background(if (actionOn) t.accentSoft else t.hairline.copy(alpha = 0.35f))
+                .background(if (actionOn) t.accentSoft else t.textSecondary.copy(alpha = 0.10f))
                 .clickable(enabled = actionOn) { onClick() }
-                .padding(horizontal = 18.dp, vertical = 9.dp)
+                .padding(horizontal = 18.dp, vertical = 15.dp)
         ) {
             Text(
                 text = action,
-                color = if (actionOn) t.accent else t.textTertiary,
+                color = if (actionOn) t.accent else t.textSecondary,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Medium
             )
