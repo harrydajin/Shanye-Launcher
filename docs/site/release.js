@@ -6,7 +6,7 @@ window.SHANYE_RELEASE = {
     "**首次设置**　按需选择导航、播放器、工具和权限。可以跳过，以后从「设置 → 常用」继续。",
     "**设置搜索**　可快速定位顶栏透明度、图标大小、麦克风、天气、离线模型和版本提醒。",
     "**山野语音**　支持暂停和继续下载离线模型。手机扫码获取完整语音安装包。",
-    "**山野壁纸**　从已配置的云端下载壁纸时可查看进度、暂停或继续。",
+    "**山野壁纸**　没有系统文件选择器的车机可在「＋ 导入」中浏览本机和 U 盘，查看缩略图后导入图片、视频和 .mpkg。云端壁纸下载支持暂停、继续。",
     "**官网与反馈**　在「设置 → 关于桌面 → 本机信息」打开官网、手机扫码或复制链接。反馈问题前可预览并复制脱敏报告。"
   ],
   "files": {
@@ -20,7 +20,7 @@ window.SHANYE_RELEASE = {
     "bundle": {
       "name": "五应用合集 ZIP",
       "version": "0.7.57",
-      "size": "198.9 MiB",
+      "size": "199.0 MiB",
       "cnb": "https://cnb.cool/shanye-launcher/Shanye-Launcher/-/releases/download/v0.7.57/Shanye-Launcher-0.7.57-Android.zip",
       "github": "https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.57/Shanye-Launcher-0.7.57-Android.zip"
     },
@@ -40,10 +40,10 @@ window.SHANYE_RELEASE = {
     },
     "wallpaper": {
       "name": "壁纸",
-      "version": "0.2.89",
-      "size": "1.6 MiB",
-      "cnb": "https://cnb.cool/shanye-launcher/Shanye-Launcher/-/releases/download/v0.7.57/Shanye-Wallpaper-0.2.89.apk",
-      "github": "https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.57/Shanye-Wallpaper-0.2.89.apk"
+      "version": "0.2.90",
+      "size": "1.7 MiB",
+      "cnb": "https://cnb.cool/shanye-launcher/Shanye-Launcher/-/releases/download/v0.7.57/Shanye-Wallpaper-0.2.90.apk",
+      "github": "https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.57/Shanye-Wallpaper-0.2.90.apk"
     },
     "obdbridge": {
       "name": "车况桥",

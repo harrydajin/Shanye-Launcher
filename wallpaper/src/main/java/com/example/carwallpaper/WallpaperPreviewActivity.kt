@@ -726,13 +726,28 @@ class WallpaperPreviewActivity : Activity() {
         dialog.show()
     }
 
+    private val localPicker = LocalWallpaperPicker(this) { file ->
+        importWallpaper(Uri.fromFile(file), file.name)
+    }
+
     private fun pickLocalMedia() {
-        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "*/*"
+        for (action in listOf(Intent.ACTION_OPEN_DOCUMENT, Intent.ACTION_GET_CONTENT)) {
+            val picker = Intent(action).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+            if (runCatching { startActivityForResult(picker, REQ_IMPORT) }.isSuccess) return
         }
-        runCatching { startActivityForResult(i, REQ_IMPORT) }
-            .onFailure { toast("没有可用的文件选择器") }
+        localPicker.start()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == LocalWallpaperPicker.REQUEST && grantResults.isNotEmpty()) {
+            localPicker.start(denied = grantResults[0] != android.content.pm.PackageManager.PERMISSION_GRANTED)
+        }
+    }
+
+    override fun onDestroy() {
+        localPicker.close()
+        super.onDestroy()
     }
 
     private fun tabButton(text: String, onClick: () -> Unit): TextView = TextView(this).apply {
@@ -764,6 +779,7 @@ class WallpaperPreviewActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        localPicker.resumed()
         startUiTicker()
         refreshStatus()
         renderActiveZone()
@@ -3047,9 +3063,17 @@ class WallpaperPreviewActivity : Activity() {
             return
         }
         if (requestCode != REQ_IMPORT || resultCode != RESULT_OK) return
-        val uri: Uri = data?.data ?: return
-        val name = queryDisplayName(uri)
+        val uri = data?.data ?: data?.clipData?.let { if (it.itemCount > 0) it.getItemAt(0).uri else null }
+            ?: return toast("没有收到所选文件，请重新选择")
+        importWallpaper(uri, null)
+    }
+
+    private fun importWallpaper(uri: Uri, localName: String?) {
+        statusView.text = "正在导入壁纸…"
         Thread {
+            val name = localName ?: queryDisplayName(uri) ?: uri.lastPathSegment?.takeIf {
+                SceneArchive.isPackage(it) || MediaFormat.isStandardMedia(it)
+            }?.substringAfterLast('/')
             val result = runCatching {
                 SceneStore.importFromUri(applicationContext, uri, name) { p ->
                     if (p % 10 == 0) runOnUiThread {

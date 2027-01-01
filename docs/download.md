@@ -13,7 +13,7 @@
 | 文件 | 大小 | 国内 | 备用 |
 | --- | --- | --- | --- |
 | 山野桌面 APK 0.7.57 | 6.4 MiB | [直接下载](https://cnb.cool/shanye-launcher/Shanye-Launcher/-/releases/download/v0.7.57/Shanye-Launcher-0.7.57.apk) | [GitHub 下载](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.57/Shanye-Launcher-0.7.57.apk) |
-| 五应用合集 ZIP 0.7.57 | 198.9 MiB | [直接下载](https://cnb.cool/shanye-launcher/Shanye-Launcher/-/releases/download/v0.7.57/Shanye-Launcher-0.7.57-Android.zip) | [GitHub 下载](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.57/Shanye-Launcher-0.7.57-Android.zip) |
+| 五应用合集 ZIP 0.7.57 | 199.0 MiB | [直接下载](https://cnb.cool/shanye-launcher/Shanye-Launcher/-/releases/download/v0.7.57/Shanye-Launcher-0.7.57-Android.zip) | [GitHub 下载](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.57/Shanye-Launcher-0.7.57-Android.zip) |
 
 ## 单独安装工具
 
@@ -23,7 +23,7 @@
 | --- | --- | --- | --- |
 | 灵动岛 1.2.62 | 1.7 MiB | [直接下载](https://cnb.cool/shanye-launcher/Shanye-Launcher/-/releases/download/v0.7.57/Shanye-Island-1.2.62.apk) | [GitHub 下载](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.57/Shanye-Island-1.2.62.apk) |
 | 语音 · 通用版 1.0.78 | 189.0 MiB | [直接下载](https://cnb.cool/shanye-launcher/Shanye-Launcher/-/releases/download/v0.7.57/Shanye-Voice-1.0.78-universal.apk) | [GitHub 下载](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.57/Shanye-Voice-1.0.78-universal.apk) |
-| 壁纸 0.2.89 | 1.6 MiB | [直接下载](https://cnb.cool/shanye-launcher/Shanye-Launcher/-/releases/download/v0.7.57/Shanye-Wallpaper-0.2.89.apk) | [GitHub 下载](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.57/Shanye-Wallpaper-0.2.89.apk) |
+| 壁纸 0.2.90 | 1.7 MiB | [直接下载](https://cnb.cool/shanye-launcher/Shanye-Launcher/-/releases/download/v0.7.57/Shanye-Wallpaper-0.2.90.apk) | [GitHub 下载](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.57/Shanye-Wallpaper-0.2.90.apk) |
 | 车况桥 1.0.9 | 135 KiB | [直接下载](https://cnb.cool/shanye-launcher/Shanye-Launcher/-/releases/download/v0.7.57/Shanye-OBDBridge-1.0.9.apk) | [GitHub 下载](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.57/Shanye-OBDBridge-1.0.9.apk) |
 
 ## 按架构选择语音包

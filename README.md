@@ -27,7 +27,7 @@
 | --- | --- | --- |
 | 导航提示、歌词和音乐控制 | [山野灵动岛](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.57/Shanye-Island-1.2.62.apk) | 允许显示在其他应用上层。读取曲目时给桌面开启通知使用权 |
 | 离线语音控制 | [山野语音 · 通用包](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.57/Shanye-Voice-1.0.78-universal.apk) | 预留约 600 MB 空间，允许麦克风。待命后说「你好小野」 |
-| 动态背景、视频和幻灯片 | [山野壁纸](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.57/Shanye-Wallpaper-0.2.89.apk) | 需系统动态壁纸和 OpenGL ES 3.0。Android 8 和 9 选择本机能解码的视频 |
+| 动态背景、视频和幻灯片 | [山野壁纸](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.57/Shanye-Wallpaper-0.2.90.apk) | 需系统动态壁纸和 OpenGL ES 3.0。Android 8 和 9 选择本机能解码的视频 |
 | 查看车辆支持的油量、水温等 | [山野车况桥](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.57/Shanye-OBDBridge-1.0.9.apk) | 准备兼容的 OBD 适配器。没有设备也可看预览 |
 
 语音只安装一个包。合集已经包含通用版，想减小下载量可选[对应系统架构的语音包](docs/使用指南.md#选择语音包)。

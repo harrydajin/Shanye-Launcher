@@ -98,7 +98,14 @@
   all('[data-tag]').forEach(n => { n.textContent = tag; });
   for (const text of notes) {
     const li = document.createElement('li');
-    li.textContent = text;
+    const heading = /^\*\*([^*]+)\*\*(.*)$/u.exec(text);
+    if (heading) {
+      const label = document.createElement('strong');
+      label.textContent = heading[1];
+      li.append(label, heading[2]);
+    } else {
+      li.textContent = text;
+    }
     get('#notes ul').appendChild(li);
   }
   all('[data-list]').forEach(group => {
