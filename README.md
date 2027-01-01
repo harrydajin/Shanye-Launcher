@@ -4,7 +4,7 @@
 
 **[下载桌面 APK · 6.4 MiB](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.55/Shanye-Launcher-0.7.55.apk)**　·　**[下载五应用合集 ZIP · 241 MiB](https://github.com/harrydajin/Shanye-Launcher/releases/download/v0.7.55/Shanye-Launcher-0.7.55-Android.zip)**　·　[版本说明](https://github.com/harrydajin/Shanye-Launcher/releases/tag/v0.7.55)
 
-**国内下载 · 腾讯 CNB**　[桌面 APK](https://cnb.cool/shanye-launcher/Shanye-Launcher/-/releases/download/v0.7.55/Shanye-Launcher-0.7.55.apk)　·　[五应用合集 ZIP](https://cnb.cool/shanye-launcher/Shanye-Launcher/-/releases/download/v0.7.55/Shanye-Launcher-0.7.55-Android.zip)　·　[全部安装包](https://cnb.cool/shanye-launcher/Shanye-Launcher/-/releases)
+**[下载中心 · 腾讯 CNB](https://cnb.cool/shanye-launcher/Shanye-Launcher/-/blob/main/docs/download.md)**　[桌面 APK](https://cnb.cool/shanye-launcher/Shanye-Launcher/-/releases/download/v0.7.55/Shanye-Launcher-0.7.55.apk)　·　[五应用合集 ZIP](https://cnb.cool/shanye-launcher/Shanye-Launcher/-/releases/download/v0.7.55/Shanye-Launcher-0.7.55-Android.zip)　·　[全部安装包](https://cnb.cool/shanye-launcher/Shanye-Launcher/-/releases)
 
 ![山野桌面车机实测，富士山夜景、灵动岛和底部快捷栏](docs/images/home-night.png)
 
