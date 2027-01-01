@@ -15,7 +15,7 @@
 | `voice/src/main/jniLibs/<ABI>/libonnxruntime.so`、`libsherpa-onnx-jni.so` 与 `voice/src/main/java/com/k2fsa/sherpa/onnx/**` | 开源离线唤醒（KWS） | 来自 `k2-fsa/sherpa-onnx` v1.13.8（[Android AAR](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v1.13.8)，SHA-256 `633c24321e06b1fe79feafa03ea16cbc0f8a286641e2da3559bac91bdb13bd96`），Apache-2.0；保留 `voice/src/main/assets/sherpa_kws/LICENSE-sherpa-onnx.txt` |
 | `voice/src/main/assets/sherpa_kws/*.onnx`、`tokens.txt` | 中英双语 KWS 模型 | 官方模型 `sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20`，Apache-2.0；模型卡与许可随官方发布提供 |
 | `voice/src/main/assets/pinyin/chars.txt`、`phrases.txt` | 自定义中文唤醒词转拼音。桌面在构建时从单字表提取常用汉字的归一音节，随 APK 保留单字表许可 | 来自 `mozillazg/pinyin-data`、`mozillazg/phrase-pinyin-data`，MIT；保留同目录 LICENSE 文本 |
-| `voice` 内云知声 `libaec.so` | 可选回声消除 | 闭源，不随仓库分发；默认使用开源 SpeexDSP，用户自行提供 `libaec.so` 并通过 `unisoundJniLibDir` / `CARCLOUD_UNISOUND_AEC_LIB_DIR` 配置 |
+| `voice` 内 SpeexDSP | 播放音乐时的回声消除 | BSD，见 [COPYING](voice/src/main/cpp/speexdsp/COPYING) |
 | JNA | AEC / 原生接口 | LGPL-2.1 或 Apache-2.0（需保留许可声明） |
 
 ## 显示与媒体
@@ -27,6 +27,6 @@
 
 ## 其他组件
 
-- SpeexDSP 的 BSD 许可见 [COPYING](voice/src/main/cpp/speexdsp/COPYING)。ONNX Runtime 按 [MIT](https://github.com/microsoft/onnxruntime/blob/main/LICENSE) 许可发布。
+- ONNX Runtime 按 [MIT](https://github.com/microsoft/onnxruntime/blob/main/LICENSE) 许可发布。
 - AndroidX、Compose、Kotlin、OkHttp 与 Gradle Wrapper 各自遵循上游许可。模型的来源及许可见 [离线语音说明](voice/src/main/assets/offline/NOTICE.txt)。
 - 云端工具源码位于 [extras/server](extras/server/)。Windows 版使用 Python、Tcl/Tk 与 PyInstaller 打包，这些组件的许可归各自权利人所有。

@@ -72,7 +72,8 @@ def scan(name, data, errors, depth=0, *, embedded_font=False):
     low = name.lower()
     file = low.split("/")[-1]
     if (file == "libaec.so" or low.endswith("assets/shanye/service.txt") or
-            file in {"private-cloud.apk", "private-voice.apk", "private-scene.apk"}):
+            file in {"private-cloud.apk", "private-voice.apk", "private-scene.apk"} or
+            low.startswith(("local-private/", "third_party_private/"))):
         errors.add((name, "local extension data"))
     # AAPT can shorten the resource name. Only the known embedded font in a credited
     # launcher APK is allowed. A loose font (including a renamed file) stays excluded.

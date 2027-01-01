@@ -33,6 +33,11 @@ daemon/classes/
 
 # 本地私有的闭源 SDK / 素材（按构建配置手动提供，不进入仓库）
 third_party_private/
+local-private/
+**/assets/shanye/service.txt
+**/assets/shanye/trust.der
+**/libaec.so
+**/libscenejni.so
 .env
 .env.*
 !*.env.example

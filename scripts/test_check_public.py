@@ -68,6 +68,7 @@ class ReleaseChecks(unittest.TestCase):
         for name in ("lib/arm64-v8a/libscenejni.so", "res/font/misans_vf.ttf",
                      "lib/armeabi-v7a/libaec.so", "APK!/assets/shanye/service.txt",
                      "app/src/main/assets/shanye/service.txt", "APK!/assets/Private-cloud.apk",
+                     "third_party_private/source.kt", "local-private/file",
                      "src/main/assets/fonts/test.otf", "APK!/assets/a.mpkg"):
             errors = set()
             scan(name, b"", errors, 1)

@@ -366,7 +366,7 @@ class WallpaperPreviewActivity : Activity() {
     }
 
     private fun showSettingsMenu() {
-        val showRenderer = SceneExtension.available(this) || SceneExtension.selected(this)
+        val showRenderer = SceneExtension.available(this)
         val frost = FrostConfigStore.get(this)
         val autoMulti = TransitionConfig.autoMultiStage(this)
         val musicVol = (WallpaperMusic.getMasterVolume(this) * 100f).roundToInt()

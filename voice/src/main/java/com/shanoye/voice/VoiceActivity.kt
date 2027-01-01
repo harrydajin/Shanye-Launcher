@@ -1145,7 +1145,8 @@ class VoiceActivity : Activity() {
         val aecCard = card()
         aecCard.addView(sectionTitle("唤醒回声消除（AEC）"))
         aecCard.addView(TextView(this).apply {
-            text = "放歌时保持唤醒准确；切换后唤醒监听会立即重启"
+            text = if (VoiceNative.unisound) "切换回声消除方案后，唤醒监听会立即重启"
+                else "减少扬声器播放的声音对唤醒和识别的干扰"
             setTextColor(textTertiary)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setPadding(0, dp(6), 0, 0)
@@ -1155,7 +1156,7 @@ class VoiceActivity : Activity() {
         val initialEngine = VoiceBridge.aecEngine(this)
         val speexRow = buildAecRow(
             title = "SpeexDSP",
-            desc = "本机默认方案，回声消除扩展不可用时自动回退到这里",
+            desc = "使用开源回声消除算法处理双声道麦克风的回采信号",
             selected = initialEngine != VoiceBridge.AEC_UNISOUND
         ) { selectAecEngine(VoiceBridge.AEC_SPEEX) }
         aecSpeexRow = speexRow.first
@@ -1163,8 +1164,8 @@ class VoiceActivity : Activity() {
         aecCard.addView(aecSpeexRow, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ))
-        aecCard.addView(Space(this).apply { minimumHeight = dp(8) })
         if (VoiceNative.unisound) {
+            aecCard.addView(Space(this).apply { minimumHeight = dp(8) })
             val unisoundRow = buildAecRow(
                 title = "云知声 AEC",
                 desc = "已检测到本机扩展，适用于带回采的双声道麦克风",
@@ -1176,16 +1177,13 @@ class VoiceActivity : Activity() {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ))
         } else {
-            aecCard.addView(TextView(this).apply {
-                text = "此设备当前使用开源 SpeexDSP 回声消除"
-                setTextColor(textTertiary)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                setPadding(dp(14), dp(6), dp(14), dp(6))
-            })
+            aecSpeexRow.isClickable = false
+            aecSpeexRow.isFocusable = false
         }
 
         aecHint = TextView(this).apply {
             text = aecEngineHint(initialEngine)
+            if (text.isEmpty()) visibility = View.GONE
             setTextColor(textTertiary)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setLineSpacing(dp(3).toFloat(), 1f)
@@ -2036,7 +2034,7 @@ class VoiceActivity : Activity() {
         if (!VoiceNative.unisound) {
             if (com.example.carshared.LocalExtensions.installed(this, com.example.carshared.LocalExtensions.Module.VOICE))
                 "当前使用 SpeexDSP。云知声扩展需要 ARM32 语音包及系统支持。"
-            else "当前使用 SpeexDSP。可选回声消除扩展未安装。"
+            else ""
         } else if (engine == VoiceBridge.AEC_UNISOUND) {
             "已选择云知声扩展，用于双声道唤醒和插话。扩展不可用时回退到 SpeexDSP。"
         } else {
