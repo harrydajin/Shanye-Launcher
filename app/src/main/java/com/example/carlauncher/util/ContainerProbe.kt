@@ -44,7 +44,7 @@ object ContainerProbe {
      * READY      = 可以用容器（无 Root 可用，或已授权 Root 后确认可用）
      * NEEDS_ROOT = 无 Root 能力检测已失败，确实需要 Root 才能启动容器
      */
-    enum class UiState { CHECKING, READY, NEEDS_ROOT }
+    enum class UiState { CHECKING, READY, NEEDS_ROOT, DISABLED }
 
     private const val PERM_INTERNAL_SYSTEM_WINDOW = "android.permission.INTERNAL_SYSTEM_WINDOW"
     private const val PERM_INJECT_EVENTS = "android.permission.INJECT_EVENTS"
@@ -67,7 +67,11 @@ object ContainerProbe {
 
     fun uiState(ctx: Context): UiState = when (rawState(ctx)) {
         STATE_UNKNOWN -> UiState.CHECKING
-        STATE_STANDARD, STATE_ROOT_READY -> UiState.READY
+        STATE_STANDARD, STATE_ROOT_READY -> when {
+            !Prefs.isContainerMode(ctx) -> UiState.DISABLED
+            !isStandard(ctx) && !RootShell.isKnownRooted() -> UiState.NEEDS_ROOT
+            else -> UiState.READY
+        }
         else -> UiState.NEEDS_ROOT
     }
 
@@ -78,10 +82,10 @@ object ContainerProbe {
 
     /** 检测无 Root 路径；若之前未检测会真正跑一轮探针，可安全在后台线程调用 */
     @Synchronized
-    fun probe(ctx: Context): String {
+    fun probe(ctx: Context, force: Boolean = false): String {
         val app = ctx.applicationContext
         val cached = rawState(app)
-        if (cached != STATE_UNKNOWN) return cached
+        if (!force && cached != STATE_UNKNOWN) return cached
         val standard = runCatching { nonRootProbe(app) }.getOrDefault(false)
         val next = when {
             standard -> STATE_STANDARD

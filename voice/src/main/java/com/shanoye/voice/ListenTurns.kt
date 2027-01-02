@@ -4,6 +4,7 @@ package com.shanoye.voice
 internal class ListenTurns {
     private var sequence = 0L
     @Volatile private var active: Long? = null
+    val hasActive get() = active != null
 
     fun begin(): Long? {
         if (active != null) return null

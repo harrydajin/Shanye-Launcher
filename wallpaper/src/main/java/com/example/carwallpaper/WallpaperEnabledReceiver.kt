@@ -10,8 +10,9 @@ import android.content.Intent
  */
 class WallpaperEnabledReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        if (intent?.action != ACTION_SET_ENABLED) return
-        SceneStore.setEnabled(context, intent.getBooleanExtra(EXTRA_ENABLED, false))
+        if (intent?.action != ACTION_SET_ENABLED || !intent.hasExtra(EXTRA_ENABLED)) return
+        DesktopBridge.syncEnabled(context, intent.getBooleanExtra(EXTRA_ENABLED, false),
+            intent.getBooleanExtra("direct", false))
     }
 
     companion object {

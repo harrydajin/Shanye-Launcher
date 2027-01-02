@@ -34,76 +34,114 @@ import kotlin.math.max
  * 全部逻辑都在本 App 内完成，不依赖桌面做任何处理。
  */
 class MountainWallpaperService : WallpaperService() {
-    private var musicOwner: SceneEngine? = null
-    private val liveEngines = mutableListOf<SceneEngine>()
+    override fun onCreateEngine(): Engine = SystemEngine()
 
-    private fun claimMusicOwner(engine: SceneEngine) {
-        musicOwner = engine
-    }
-
-    /** 引擎停止时释放音乐归属；如果还有其他在显示的引擎（例如预览页退出），把音乐交接回去。 */
-    private fun releaseMusicOwner(engine: SceneEngine, detachIfNone: Boolean) {
-        if (musicOwner !== engine) return
-        musicOwner = null
-        val next = liveEngines.lastOrNull { it !== engine && it.canOwnMusic() }
-        if (next != null) {
-            musicOwner = next
-            next.requestMusicAttach()
-        } else if (detachIfNone) {
-            WallpaperMusic.detach()
-        }
-    }
-
-    override fun onCreate() {
-        super.onCreate()
-        WallpaperPerfMonitor.setContext(applicationContext)
-    }
-
-    override fun onCreateEngine(): Engine = SceneEngine()
-
-    private inner class SceneEngine : Engine() {
-        private var thread: RenderThread? = null
-        @Volatile
-        private var surfaceAlive = false
-        @Volatile
-        private var visible = true
-
-        internal fun canOwnMusic(): Boolean = surfaceAlive && thread != null
-        internal fun requestMusicAttach() {
-            thread?.requestMusicAttach()
-        }
-
-        // 旧线程释放 EGL 后才可重用 Surface。Surface 已销毁或换代时丢弃这次重启。
-        internal fun restartAfter(previous: RenderThread) {
-            android.os.Handler(mainLooper).post {
-                if (thread !== previous || !surfaceAlive || !surfaceHolder.surface.isValid) return@post
-                val bounds = surfaceHolder.surfaceFrame
-                thread = null
-                if (bounds.isEmpty) return@post
-                val next = RenderThread(this, SceneLayer(applicationContext), surfaceHolder, bounds.width(), bounds.height())
-                thread = next
-                next.setVisible(visible)
-                next.start()
-            }
-        }
+    private inner class SystemEngine : Engine() {
+        private lateinit var session: ScenePlayback.Session
 
         override fun onCreate(holder: SurfaceHolder) {
             super.onCreate(holder)
-            liveEngines.add(this)
+            session = ScenePlayback.open(applicationContext, isPreview)
             setTouchEventsEnabled(true)
-        }
-
-        override fun onSurfaceCreated(holder: SurfaceHolder) {
-            super.onSurfaceCreated(holder)
-            surfaceAlive = true
-            Log.i(TAG, "surfaceCreated valid=${holder.surface.isValid}")
         }
 
         override fun onSurfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
             super.onSurfaceChanged(holder, format, width, height)
-            Log.i(TAG, "surfaceChanged ${width}x$height")
-            val l = SceneLayer(applicationContext)
+            session.attach(holder.surface, width, height)
+        }
+
+        override fun onVisibilityChanged(visible: Boolean) {
+            super.onVisibilityChanged(visible)
+            session.visibility(visible)
+        }
+
+        override fun onSurfaceDestroyed(holder: SurfaceHolder) {
+            session.detach()
+            super.onSurfaceDestroyed(holder)
+        }
+
+        override fun onDestroy() {
+            session.close()
+            super.onDestroy()
+        }
+
+        override fun onOffsetsChanged(xOffset: Float, yOffset: Float, xOffsetStep: Float,
+                                      yOffsetStep: Float, xPixelOffset: Int, yPixelOffset: Int) {
+            session.offset(if (xOffsetStep > 0f) xOffset else .5f, if (yOffsetStep > 0f) yOffset else .5f)
+        }
+
+        override fun onTouchEvent(event: MotionEvent) {
+            super.onTouchEvent(event)
+            session.touch(event)
+        }
+    }
+
+    companion object {
+        fun gradeForElevation(el: Float) = ScenePlayback.gradeForElevation(el)
+    }
+}
+
+/** 系统壁纸和桌面直放共用渲染器。只有创建 Surface 的一方负责释放它。 */
+internal class SceneTarget(val surface: Surface, w: Int, h: Int) {
+    @Volatile var surfaceFrame = android.graphics.Rect(0, 0, w, h)
+}
+
+internal class ScenePlayback private constructor(private val applicationContext: Context) {
+    @Volatile private var musicOwner: Session? = null
+    private val liveEngines = mutableListOf<Session>()
+
+    private fun claimMusicOwner(engine: Session) {
+        musicOwner = engine
+    }
+
+    private fun releaseMusicOwner(engine: Session) {
+        if (musicOwner !== engine) return
+        val next = liveEngines.lastOrNull { it !== engine && it.canOwnMusic() }
+        musicOwner = next
+        if (next == null) WallpaperMusic.detach() else next.requestMusicAttach()
+    }
+
+    inner class Session(val isPreview: Boolean) {
+        private var thread: RenderThread? = null
+        private var target: SceneTarget? = null
+        private var visible = true
+
+        init { liveEngines.add(this) }
+
+        fun canOwnMusic() = thread != null && target != null
+        fun requestMusicAttach() { thread?.requestMusicAttach() }
+
+        // 旧线程完成 EGL 清理后再启动下一档画质。过期请求不能抢走新的 Surface。
+        internal fun restartAfter(previous: RenderThread) {
+            android.os.Handler(applicationContext.mainLooper).post {
+                val current = target ?: return@post
+                if (thread !== previous || !current.surface.isValid) return@post
+                thread = null
+                start(current)
+            }
+        }
+
+        private fun start(output: SceneTarget) {
+            val bounds = output.surfaceFrame
+            val next = RenderThread(this, SceneLayer(applicationContext), output, bounds.width(), bounds.height())
+            thread = next
+            next.setVisible(visible)
+            next.start()
+        }
+
+        fun attach(surface: Surface, width: Int, height: Int) {
+            if (width <= 0 || height <= 0 || !surface.isValid) return
+            if (target?.surface !== surface) {
+                detach()
+                target = SceneTarget(surface, width, height)
+            }
+            resize(width, height)
+        }
+
+        fun resize(width: Int, height: Int) {
+            val current = target ?: return
             if (width <= 0 || height <= 0) return
+            current.surfaceFrame = android.graphics.Rect(0, 0, width, height)
             val existing = thread
             if (existing != null && existing.isAlive) {
                 if (musicOwner !== this) {
@@ -111,51 +149,36 @@ class MountainWallpaperService : WallpaperService() {
                     existing.requestMusicAttach()
                 }
                 existing.resize(width, height)
-                return
+            } else {
+                claimMusicOwner(this)
+                start(current)
             }
-            claimMusicOwner(this)
-            val t = RenderThread(this, l, holder, width, height)
-            t.setVisible(visible)
-            thread = t
-            t.start()
         }
 
-        override fun onVisibilityChanged(visible: Boolean) {
-            super.onVisibilityChanged(visible)
-            this.visible = visible
-            if (visible && musicOwner !== this && canOwnMusic()) {
+        fun visibility(show: Boolean) {
+            visible = show
+            if (show && musicOwner !== this && canOwnMusic()) {
                 claimMusicOwner(this)
                 requestMusicAttach()
             }
-            thread?.setVisible(visible)
+            thread?.setVisible(show)
         }
 
-        override fun onSurfaceDestroyed(holder: SurfaceHolder) {
-            Log.i(TAG, "surfaceDestroyed")
-            surfaceAlive = false
+        fun detach() {
+            target = null
             val t = thread
             thread = null
             t?.shutdown()
-            releaseMusicOwner(this, detachIfNone = true)
-            super.onSurfaceDestroyed(holder)
+            releaseMusicOwner(this)
         }
 
-        override fun onDestroy() {
-            val t = thread
-            thread = null
-            surfaceAlive = false
-            t?.shutdown()
+        fun close() {
             liveEngines.remove(this)
-            releaseMusicOwner(this, detachIfNone = true)
-            super.onDestroy()
+            detach()
         }
 
-        override fun onOffsetsChanged(xOffset: Float, yOffset: Float, xOffsetStep: Float, yOffsetStep: Float, xPixelOffset: Int, yPixelOffset: Int) {
-            thread?.offset(if (xOffsetStep > 0f) xOffset else .5f, if (yOffsetStep > 0f) yOffset else .5f)
-        }
-
-        override fun onTouchEvent(event: MotionEvent) {
-            super.onTouchEvent(event)
+        fun offset(x: Float, y: Float) { thread?.offset(x, y) }
+        fun touch(event: MotionEvent) {
             val t = thread ?: return
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE ->
@@ -166,10 +189,10 @@ class MountainWallpaperService : WallpaperService() {
         }
     }
 
-    private inner class RenderThread(
-        private val engine: SceneEngine,
+    internal inner class RenderThread(
+        private val engine: Session,
         private val lib: SceneLayer,
-        private val holder: SurfaceHolder,
+        private val holder: SceneTarget,
         private var width: Int,
         private var height: Int,
     ) : Thread("CarWallpaperRender") {
@@ -339,7 +362,7 @@ class MountainWallpaperService : WallpaperService() {
         // 运行时性能自动降级：超限时临时降低镜像帧率/宽度/模糊半径，30 秒后恢复
         // Reduce the secondary mirror only. The actual wallpaper keeps its animation clock and resolution.
         private val modestMirror = android.os.Build.VERSION.SDK_INT < 27 ||
-            this@MountainWallpaperService.getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice == true
+            applicationContext.getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice == true
         private var perfDegradeActive = false
         private var perfDegradeUntil = 0L
         // GPU 侧镜像模糊：2 遍可分离盒式模糊（每遍 H + V），在壁纸进程完成，
@@ -501,7 +524,7 @@ class MountainWallpaperService : WallpaperService() {
                 }
                 if (!running || !holder.surface.isValid) return
                 if (!preview) FrameHub.clear()
-                LakeWindow(app, holder, alive = { keepMode(cap, initial) },
+                LakeWindow(app, holder.surface, { holder.surfaceFrame }, alive = { keepMode(cap, initial) },
                     visible = { visible && (preview || SceneStore.isEnabled(app)) },
                     desktop = !preview, staticOnly = initial == LakeMode.STATIC,
                     onMode = { mode ->
@@ -3524,6 +3547,16 @@ class MountainWallpaperService : WallpaperService() {
     }
 
     companion object {
+        // 两个入口都由主线程管理，同一个进程里只允许一个音乐归属。
+        private var instance: ScenePlayback? = null
+        fun open(ctx: Context, preview: Boolean): Session {
+            val owner = instance ?: ScenePlayback(ctx.applicationContext).also {
+                WallpaperPerfMonitor.setContext(ctx.applicationContext)
+                instance = it
+            }
+            return owner.Session(preview)
+        }
+
         const val TAG = "CarWallpaper"
 
         private val GRADE_STOPS = arrayOf(

@@ -36,6 +36,7 @@ class CarApp : Application() {
         super.onCreate()
         com.example.carlauncher.net.AppEndpoints.init(this)
         val guardProc = com.example.carlauncher.util.ProcessIdentity.guard
+        if (!guardProc) com.example.carlauncher.net.DesktopRollback.recordLaunch(this)
         if (!guardProc) {
             // 已勾选“记住密码”时，启动后自动换取新的设备会话；主动退出登录会清除记住的密码。
             com.example.carlauncher.net.AccountAutoLogin.launchOnStartup(this)

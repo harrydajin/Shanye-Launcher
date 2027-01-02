@@ -24,6 +24,11 @@ import com.google.zxing.qrcode.QRCodeWriter
 /** Only generate verified, public full-package links, even when a private mirror is configured. */
 internal fun publicQr(link: String): Bitmap {
     require(link == CommunityReleases.manualUrl(link, CommunityReleases.line(link) == "GitHub"))
+    return linkQrBitmap(link)
+}
+
+internal fun linkQrBitmap(link: String): Bitmap {
+    require(link.startsWith("https://"))
     val matrix = QRCodeWriter().encode(link, BarcodeFormat.QR_CODE, 384, 384)
     val pixels = IntArray(384*384) { if (matrix[it%384,it/384]) android.graphics.Color.BLACK else android.graphics.Color.WHITE }
     return Bitmap.createBitmap(pixels,384,384,Bitmap.Config.ARGB_8888)

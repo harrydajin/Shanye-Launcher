@@ -66,7 +66,7 @@ def annotation_string_refs(data, match):
                for tag, index in struct.iter_unpack("<BH", data[start:stop]))
 
 
-def scan(name, data, errors, depth=0, *, embedded_font=False):
+def scan(name, data, errors, depth=0, *, embedded_font=False, restore_apk=False):
     if name == SELF:
         return
     low = name.lower()
@@ -101,7 +101,7 @@ def scan(name, data, errors, depth=0, *, embedded_font=False):
             if depth >= 4 or sum(e.file_size for e in z.infolist()) > 512 * 1024 * 1024:
                 errors.add((name, "oversize or nested archive needs review"))
                 return
-            desktop_font = (depth == 1 and low.endswith(".apk") and
+            desktop_font = ((depth == 1 or (depth == 2 and restore_apk)) and low.endswith(".apk") and
                             "AndroidManifest.xml" in z.namelist() and
                             "com.example.carlauncher".encode("utf-16-le") in z.read("AndroidManifest.xml") and
                             any("MiSans · 小米".encode() in z.read(n) for n in z.namelist()
@@ -111,8 +111,21 @@ def scan(name, data, errors, depth=0, *, embedded_font=False):
                     errors.add((name, "unreadable archive member"))
                 elif not entry.is_dir():
                     allowed = desktop_font and re.fullmatch(r"res/(?:font/)?[\w-]+\.ttf", entry.filename)
-                    scan(name + "!/" + entry.filename, z.read(entry), errors, depth + 1,
-                         embedded_font=bool(allowed))
+                    child = z.read(entry)
+                    # Only a listed recovery build may contain another copy of the credited
+                    # launcher font. Scan the entire inner package, including its own credit.
+                    restore = False
+                    match = re.fullmatch(r"assets/desktop-restore/(\d{1,5}\.\d{1,5}\.\d{1,5})\.apk", entry.filename)
+                    if depth == 1 and desktop_font and match:
+                        index = "assets/desktop-restore/index.txt"
+                        record = f"{match[1]} {len(child)} {hashlib.sha256(child).hexdigest()}".encode()
+                        restore = (z.namelist().count(index) == 1 and
+                                   z.namelist().count(entry.filename) == 1 and
+                                   record in z.read(index).splitlines())
+                        if not restore:
+                            errors.add((name, "missing or mismatched desktop recovery index"))
+                    scan(name + "!/" + entry.filename, child, errors, depth + 1,
+                         embedded_font=bool(allowed), restore_apk=restore)
         return
     if PRIVATE.search(data) and (
             not low.endswith(".dex") or PRIVATE.search(VOSK_LAMBDA.sub(b" ", data))):

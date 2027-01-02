@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>更新日志 · 山野桌面 0.7.63</title>
+  <meta name="description" content="山野桌面 0.7.63 图文更新日志。查看边缘分屏的三种比例、如何在缺少系统选择器的车机播放动态壁纸、检测唤醒声道、配置应用容器和回退桌面版本。">
+  <link rel="icon" href="site/app.png">
+  <link rel="stylesheet" href="site/updates.css">
+  <script defer src="site/updates.js"></script>
+</head>
+<body id="top">
+  <a class="skip" href="#v0-7-63">跳到本次更新</a>
+  <header class="wrap top">
+    <a class="brand" href="index.html"><svg viewBox="0 0 48 32" aria-hidden="true"><path fill="#fff" d="M0 29 17.8 2.4a2 2 0 0 1 3.4 0l8.5 12.7-3.8 5.6-6.4-9.9L7.4 29Z"/><path fill="#66bcff" d="m16 29 14-21a2 2 0 0 1 3.4 0l14 21H28.8l3.9-5.8h3.5L31.7 16l-8.5 13Z"/></svg>山野桌面</a>
+    <nav aria-label="主导航"><a href="index.html">首页</a><a href="#top" aria-current="page">更新日志</a><a href="help.html">帮助中心</a></nav>
+    <a class="download" href="index.html#apps">应用下载 <span aria-hidden="true">↓</span></a>
+  </header>
+  <main class="wrap">
+    <section class="cover" id="v0-7-63">
+      <div>
+        <div class="meta"><span>v0.7.63</span> 正式版 <time datetime="2027-01-02">2027 年 1 月 2 日</time></div>
+        <h1>更新日志</h1>
+        <p>从屏幕边缘滑出第二个应用，熟路巡航时看车道和信号灯。缺少系统壁纸选择器，也能在桌面看见栖湖的飞鸟和水波。</p>
+        <div class="byline">桌面 0.7.63 <i></i> 灵动岛 1.2.64 <i></i> 壁纸 0.2.95 <i></i> 语音 1.0.83</div>
+      </div>
+      <a class="shot hero" href="images/updates/0.7.62/lake.png"><img width="1280" height="720" fetchpriority="high" src="images/updates/0.7.62/lake.png" alt="关闭系统壁纸选择器后，山野桌面直接播放栖湖日景"></a>
+    </section>
+    <div class="layout">
+      <aside>
+        <nav aria-label="本页目录" id="toc">
+          <a href="#split">手势分屏</a><a href="#wallpaper">壁纸直放</a><a href="#voice">语音唤醒</a><a href="#cruise">巡航态</a><a href="#container">应用容器</a><a href="#rollback">版本回退</a><a href="#history">历史版本</a>
+        </nav>
+      </aside>
+      <div class="story">
+        <div class="notice"><b>从 0.7.58 升级</b><span>请停车后备份配置，先覆盖安装桌面，再按需更新灵动岛、壁纸和语音。车况桥与云端构建工具版本不变。</span></div>
+        <section id="split">
+          <div class="kicker">01　/　山野桌面</div>
+          <h2>从哪边滑入，就在哪边选应用</h2>
+          <p>全屏时看不到分隔条。先打开支持分屏的应用，再从右边缘中部向左滑。原应用留在左边，右边列出可以配对的应用。想让新应用在左边，从左边缘向右滑即可。</p>
+          <div class="path">设置 <span>›</span> 关于桌面 <span>›</span> 设备适配 <span>›</span> 边缘滑动分屏</div>
+          <figure class="gallery">
+            <div class="rail" aria-label="查看各档分屏效果">
+              <a aria-current="true" href="images/updates/0.7.62/picker.png" data-caption="从右侧滑入后，时钟仍在左侧。点右边列表中的计算器。">选择应用</a>
+              <a href="images/updates/0.7.62/two.png" data-caption="时钟占左侧约三分之二。分隔条出现在两个应用之间。">2:1</a>
+              <a href="images/updates/0.7.62/half.png" data-caption="向左短滑分隔条。两个应用平分屏幕。">1:1</a>
+              <a href="images/updates/0.7.62/one.png" data-caption="再次向左短滑，计算器获得更多空间，可以显示科学计算按键。">1:2</a>
+            </div>
+            <a class="shot" href="images/updates/0.7.62/picker.png"><img src="images/updates/0.7.62/picker.png" alt="从右侧滑入后，时钟仍在左侧。点右边列表中的计算器。" width="1280" height="720"></a>
+            <figcaption aria-live="polite">从右侧滑入后，时钟仍在左侧。点右边列表中的计算器。</figcaption>
+          </figure>
+          <ul>
+            <li><b>首次开启</b>　选择「去开启系统分屏」，在系统无障碍设置打开「山野手势分屏」。此方式无需 Root。服务仅在本机根据应用包名和窗口位置判断分屏状态。</li>
+            <li><b>调整大小</b>　短滑切换相邻档位，长滑按松手位置就近停靠。部分系统只支持对半分，有些应用需要更宽的窗口才会出现在列表里。</li>
+            <li><b>恢复全屏</b>　把竖条滑到左边缘，保留右侧应用。滑到右边缘则保留左侧。还没选应用时按返回可取消，按 Home 回到全屏桌面。</li>
+          </ul>
+          <details><summary>边缘滑动没有反应？</summary><p>桌面上不会触发分屏。确认车机处于横屏，避开状态栏和导航栏，换一个支持多窗口的应用再试。系统未开放无障碍分屏时，可在已有 Root 的设备上尝试 Root 与悬浮窗模式。两种方式都需要固件支持多窗口。</p></details>
+        </section>
+        <section id="wallpaper">
+          <div class="kicker">02　/　山野壁纸</div>
+          <h2>缺少系统选择器，也能播放动态壁纸</h2>
+          <p>以前有些车机一打开壁纸就进入栖湖静态预览。现在可以正常进入壁纸库、设置、导入和幻灯片管理。系统允许设置壁纸却找不到选择器时，山野桌面可以直接显示动态画面，无需补丁或 Root。</p>
+          <div class="path">更新桌面和壁纸 <span>›</span> 打开山野壁纸 <span>›</span> 启用动态壁纸</div>
+          <figure class="gallery">
+            <div class="rail" aria-label="查看壁纸直放步骤">
+              <a aria-current="true" href="images/updates/0.7.62/switch.png" data-caption="打开左上方的开关。顶部显示「山野桌面直放」时，返回桌面即可观看。">启用直放</a>
+              <a href="images/updates/0.7.62/modes.png" data-caption="点右上角齿轮进入「栖湖渲染模式」。建议先用自动选择。">渲染模式</a>
+              <a href="images/updates/0.7.62/lake.png" data-caption="栖湖在桌面直接播放。切到其他全屏应用后暂停渲染，回桌面后继续。">桌面效果</a>
+            </div>
+            <a class="shot" href="images/updates/0.7.62/switch.png"><img src="images/updates/0.7.62/switch.png" alt="打开左上方的开关。顶部显示「山野桌面直放」时，返回桌面即可观看。" width="1280" height="720" loading="lazy"></a>
+            <figcaption aria-live="polite">打开左上方的开关。顶部显示「山野桌面直放」时，返回桌面即可观看。</figcaption>
+          </figure>
+          <p>直放仅在山野桌面生效，关闭后恢复原背景。有系统选择器的车机仍按原流程确认。请使用同一来源、签名匹配的两个安装包，升级不会自动替你开启直放。</p>
+          <details><summary>怎么判断能用哪种画质？</summary><p>完整动态需要 OpenGL ES 3.0 或以上。ES 2.0 可以尝试栖湖兼容动态。若系统禁止设置壁纸或驱动无法渲染，可改用静态日夜背景。原有壁纸和幻灯片配置仍会保留。</p></details>
+        </section>
+        <section id="voice">
+          <div class="kicker">03　/　山野语音</div>
+          <h2>听不清唤醒词，先看看哪一路收到人声</h2>
+          <p>部分车机虽然提供双声道，只有一路接了麦克风。现在可以查看实际收音情况，比较左右声道，再选择适合这台车的收音方式。</p>
+          <div class="path">桌面设置 <span>›</span> 高级功能 <span>›</span> 语音助手 <span>›</span> 语音唤醒</div>
+          <figure>
+            <a class="shot" href="images/updates/0.7.62/voice.png"><img src="images/updates/0.7.62/voice.png" width="1280" height="720" loading="lazy" alt="语音唤醒设置中的唤醒收音和声道检测入口"></a>
+            <figcaption>停车后暂停音乐，点「检测声道」，用正常音量说“一二三四五”。</figcaption>
+          </figure>
+          <ul>
+            <li><b>收音选择</b>　根据检测结果尝试单声道、左声道或右声道。单声道可在设备支持时使用系统回声消除。如果音乐盖住了人声，先降低播放音量再试。</li>
+            <li><b>导航时结束对话</b>　说“没事了”，会关闭未确认的选点和倒计时，已开始的导航继续。想停止地图引导，请说“取消导航”。</li>
+            <li><b>减少重复收音</b>　连续对话和选点时，如果只有噪声、没有识别到文字，助手会安静退出。收尾播报期间关闭插话检测，普通问答仍支持打断。</li>
+            <li><b>连续唤醒</b>　修复点屏取消收音后无法再次唤醒的问题。退出收音后，可直接再说“你好小野”。</li>
+            <li><b>顶栏麦克风</b>　修复语音已运行却偶尔不显示图标的问题。图标只在服务运行时显示。没看到时，可从高级功能进入，检查麦克风权限和唤醒状态。</li>
+          </ul>
+          <details><summary>手动升级该下哪个语音包？</summary><p>选与车机架构匹配的完整包，不清楚架构时选通用完整包。文件名带 update 的轻量包需要已有的离线模型，交给桌面「工具」检查后自动选择。</p></details>
+        </section>
+        <section id="cruise">
+          <div class="kicker">04　/　山野灵动岛</div>
+          <h2>熟路巡航，把位置留给路口和音乐</h2>
+          <p>巡航态默认关闭。开启后，如果高德在后台且没有进行路线导航，灵动岛会在收到有用的行车信息时显示巡航面板。只收到路名时，仍显示原来的音乐或待机胶囊。</p>
+          <div class="path">灵动岛设置 <span>›</span> 导航与全屏 <span>›</span> 巡航态</div>
+          <figure class="gallery">
+            <div class="rail" aria-label="巡航设置与示例">
+              <a aria-current="true" href="images/updates/0.7.63/cruise.png" data-caption="开启后可查看布局示例。图中车道、灯色、车速和曲目均为设置页的示例数据。">布局示例</a>
+              <a href="images/updates/0.7.63/cruise-switch.png" data-caption="默认关闭。关闭巡航不影响已规划路线的导航、转向和到达提醒。">开关位置</a>
+            </div>
+            <a class="shot" href="images/updates/0.7.63/cruise.png"><img src="images/updates/0.7.63/cruise.png" width="1280" height="720" loading="lazy" alt="灵动岛设置页中的巡航布局示例，左侧路口信息、右侧音乐"></a>
+            <figcaption aria-live="polite">开启后可查看布局示例。图中车道、灯色、车速和曲目均为设置页的示例数据。</figcaption>
+          </figure>
+          <ul>
+            <li><b>左边看路口</b>　蓝色高亮高德推荐的车道。收到灯色就能显示，收到秒数才显示倒计时。车速、限速、电子眼和拥堵信息按数据情况出现。</li>
+            <li><b>右边控音乐</b>　播放音乐时可看当前歌词、暂停或切歌。没有歌词或关闭歌词时显示歌名和歌手。没有可用音乐时收窄面板。</li>
+            <li><b>首次启动</b>　修复 Android 8.0 上点灵动岛图标可能闪退的问题。尚未授予悬浮窗权限时会进入设置页。</li>
+            <li><b>上滑收起</b>　不需要时可上滑收起。开始正式导航后，路线引导优先。</li>
+          </ul>
+          <details><summary>为什么有些路口看不到车道或红绿灯？</summary><p>高德在巡航时提供的数据取决于地图版本、所在路口和车机。显示信号灯数量不代表收到灯色或秒数。部分路口只在正式导航时提供车道信息。数据过期会撤下，请以现场标志和信号灯为准。</p></details>
+        </section>
+        <section id="container">
+          <div class="kicker">05　/　山野桌面</div>
+          <h2>应用容器用不了，按提示逐项检查</h2>
+          <p>想把地图放在桌面的一块区域，用应用容器。想让两个应用并排显示，用<a href="#split">手势分屏</a>。这两个功能可以分开设置。</p>
+          <div class="path">设置 <span>›</span> 组件 <span>›</span> 应用容器</div>
+          <figure>
+            <a class="shot" href="images/updates/0.7.62/container.png"><img src="images/updates/0.7.62/container.png" width="1280" height="720" loading="lazy" alt="应用容器设置页显示去添加，以及 Android 8 上的补丁不适用提示"></a>
+            <figcaption>图中首页还没有容器位置，点「去添加」编辑布局。Android 8 上补丁显示「不适用」，仍可单独检测基础容器。</figcaption>
+          </figure>
+          <p>先确认布局有位置，再按检测结果处理系统授权。兼容补丁需要 Android 10 或以上，只有设备适用且确实需要时再安装。车机上可扫码查看图文步骤。</p>
+          <a class="more" href="container.html">查看容器效果、补丁安装与排查步骤 ↗</a>
+        </section>
+        <section id="rollback">
+          <div class="kicker">06　/　山野桌面</div>
+          <h2>升级后不适应，可以先查看回退目标</h2>
+          <p>打开「更新」就能看到这台车机可恢复的桌面版本。准备回退时，先核对版本号，按提示备份桌面配置，再确认操作。回退只影响山野桌面。</p>
+          <div class="path">设置 <span>›</span> 关于桌面 <span>›</span> 更新 <span>›</span> 版本回退</div>
+          <figure class="gallery">
+            <div class="rail" aria-label="查看版本回退步骤">
+              <a aria-current="true" href="images/updates/0.7.63/rollback.png" data-caption="在「版本回退」下查看上一版。这台设备是从 0.7.62 升级的。">回退入口</a>
+              <a href="images/updates/0.7.63/confirm.png" data-caption="核对当前版本和回退目标。停车并结束导航后再确认，按系统提示安装。">确认版本</a>
+            </div>
+            <a class="shot" href="images/updates/0.7.63/rollback.png"><img src="images/updates/0.7.63/rollback.png" width="1280" height="720" loading="lazy" alt="0.7.63 的更新页显示可回到上次使用的 0.7.62"></a>
+            <figcaption aria-live="polite">在「版本回退」下查看上一版。这台设备是从 0.7.62 升级的。</figcaption>
+          </figure>
+          <p>本次安装包内置 0.7.62，只有安装记录符合条件时才可用。从 0.7.58 直接升级也请以实际显示的目标为准。全新安装没有上一版可恢复。</p>
+        </section>
+        <section id="history">
+          <div class="kicker">历史版本</div>
+          <h2>之前的更新</h2>
+          <details><summary>0.7.58　云端更新与导航降音</summary><p>桌面和工具共用云端配置，能查看上次检查成功的时间。导航结束时会考虑正在进行的通话和播报，手动调节音量优先。</p></details>
+          <details><summary>0.7.57　栖湖与下载管理</summary><p>新增内置日夜壁纸「山野 · 栖湖」。车机下载可查看速度和剩余时间，也可以暂停、继续和取消。</p></details>
+          <details><summary>0.7.56　离线模型与顶栏透明度</summary><p>语音主模型随完整安装包提供，备用模型可按需下载。顶栏不透明度调到 0% 时完全透出壁纸。</p></details>
+          <div class="sources"><a href="https://cnb.cool/shanye-launcher/Shanye-Launcher/-/releases">CNB 历史发布 ↗</a><a href="https://github.com/harrydajin/Shanye-Launcher/releases">GitHub 历史发布 ↗</a></div>
+        </section>
+      </div>
+    </div>
+  </main>
+  <footer class="wrap"><a href="index.html#apps">下载最新版本 ↓</a><span>配图来自 Android 模拟器上的实际运行画面，点击可放大。</span><a href="#top">返回顶部 ↑</a></footer>
+  <dialog aria-label="查看原图"><button type="button" aria-label="关闭大图">×</button><img alt=""><p></p></dialog>
+</body>
+</html>

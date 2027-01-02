@@ -22,6 +22,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -114,9 +117,7 @@ import com.example.carlauncher.ui.components.StatusBar
 import com.example.carlauncher.ui.components.WallpaperLayer
 import com.example.carlauncher.util.NotifAccess
 import com.example.carlauncher.service.MusicPanel
-import com.example.carlauncher.util.RootSplit
-import com.example.carlauncher.util.SplitScreen
-import com.example.carlauncher.util.findActivity
+import com.example.carlauncher.window.WindowActions
 
 // WIDGETS 是首页左侧那一页，专门放系统小部件（原厂桌面叫"负一屏"）
 enum class Page { WIDGETS, HOME, MUSIC, APPS, SETTINGS }
@@ -137,6 +138,7 @@ class MainActivity : ComponentActivity() {
     /** 首次安装的 Root 说明弹窗（一次性，见 RootEnhancementNoticeDialog） */
     internal val rootNoticeVisible = mutableStateOf(false)
     private val foreground = mutableStateOf(false)
+    private val multiWindow = mutableStateOf(false)
     /** 首次启动的服务接入向导（一次性，见 ServiceOnboardingDialog） */
     internal val serviceOnboardingVisible = mutableStateOf(false)
 
@@ -253,6 +255,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        multiWindow.value = isInMultiWindowMode
+        WindowActions.launcherResumed(this)
         foreground.value = true
         // 记一笔"桌面在前台"。进程如果在这个状态下被杀（拔 U 盘时 vold 会对
         // 开着卷上文件的进程发 SIGTERM），下次起来时 CarApp 会据此把界面拉回来
@@ -298,6 +302,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         foreground.value = false
+        WindowActions.launcherPaused(this)
         com.example.carlauncher.scene.SceneAssistant.interacted()
         super.onPause()
         com.example.carlauncher.util.Heartbeat.markUi(this, false)
@@ -566,7 +571,7 @@ class MainActivity : ComponentActivity() {
                             }
                     ) {
                         Box(Modifier.fillMaxSize()) {
-                            CarRootV2(pageState = currentPage)
+                            CarRootV2(pageState = currentPage, multiWindow = multiWindow.value)
                             // 自己画的轻提示：压在桌面最上层，2 秒后自己淡出
                             HomeHintLayer(homeHint)
                             if (foreground.value && currentPage.value == Page.HOME &&
@@ -805,7 +810,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: android.content.res.Configuration) {
         super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
-
+        multiWindow.value = isInMultiWindowMode
+        if (foreground.value) WindowActions.launcherResumed(this)
     }
 
     /** 取一个最近已知位置存进 ThemePrefs，让日出日落算得出来 */
@@ -835,7 +841,6 @@ class MainActivity : ComponentActivity() {
 private fun CarRoot(pageState: MutableState<Page>) {
     val ctx = LocalContext.current
     val t = LocalTokens.current
-    val activity = remember(ctx) { ctx.findActivity() }
     var page by pageState
 
     val density = LocalDensity.current
@@ -878,8 +883,6 @@ private fun CarRoot(pageState: MutableState<Page>) {
          * 分屏选择器：点一下 Dock 的第四个键，进入虚拟屏双格容器页。
          */
         fun openSplitPicker() {
-            // 从桌面触发时"原来的应用"就是桌面自己，置空让底层按"目标进左、音乐面板进右"处理
-            RootSplit.pendingForeground = null
             // 分屏之后右半边就是音乐面板，再挂一个悬浮窗口会互相压住
             if (MusicPanel.isOn(ctx)) MusicPanel.stop(ctx)
 
@@ -978,16 +981,11 @@ private fun CarRoot(pageState: MutableState<Page>) {
                             compact = compact,
                             inSplit = inSplit,
                             onBackHome = {
-                                // 分屏里左上角那颗键兼作"退出分屏"：
-                                // 有 root 就把两边任务都搬回主栈（干净，不留半屏残影），
-                                // 没 root 只能结束自己，让系统拆掉 secondary。
                                 page = Page.HOME
                                 if (inSplit) {
-                                    Thread {
-                                        if (!RootSplit.exitSplit()) {
-                                            activity?.runOnUiThread { activity?.let { SplitScreen.exit(it) } }
-                                        }
-                                    }.start()
+                                    val session = WindowActions.opened.value
+                                    if (session != null) WindowActions.exit(ctx, session)
+                                    else Toast.makeText(ctx, "请将系统分隔条拖到边缘退出分屏", Toast.LENGTH_SHORT).show()
                                 }
                             },
                             modifier = Modifier.fillMaxSize().padding(bottom = if (compact) 86.dp else 76.dp)
@@ -1512,7 +1510,7 @@ private fun HomeHintLayer(hint: MutableState<String>) {
 
 @Composable
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-private fun CarRootV2(pageState: MutableState<Page>) {
+private fun CarRootV2(pageState: MutableState<Page>, multiWindow: Boolean) {
     val ctx = LocalContext.current
     val t = LocalTokens.current
     var page by pageState
@@ -1524,7 +1522,7 @@ private fun CarRootV2(pageState: MutableState<Page>) {
     var containerState by remember {
         mutableStateOf(com.example.carlauncher.util.ContainerProbe.uiState(ctx))
     }
-    var containerEnabling by remember { mutableStateOf(false) }
+    var containerGuide by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         val cur = com.example.carlauncher.util.ContainerProbe.uiState(ctx)
         if (cur == com.example.carlauncher.util.ContainerProbe.UiState.CHECKING) {
@@ -1785,8 +1783,11 @@ private fun CarRootV2(pageState: MutableState<Page>) {
         val homeBoxesForPane = com.example.carlauncher.ui.home.HomeLayoutsRuntime.boxes.value
         val homeHasPaneBox = homeBoxesForPane == null || homeBoxesForPane.any { it.isPane }
         val layoutEditing = com.example.carlauncher.ui.home.LayoutEdit.active.value
-        LaunchedEffect(homeHasPaneBox, layoutEditing) {
-            if (!homeHasPaneBox && !layoutEditing) dropContainerWithoutPane()
+        LaunchedEffect(homeHasPaneBox, layoutEditing, page) {
+            if (!layoutEditing && (!homeHasPaneBox ||
+                    (page == Page.HOME && AppPanes.primary.value != null && !Prefs.isContainerMode(ctx)))) {
+                dropContainerWithoutPane()
+            }
         }
 
         /**
@@ -1916,63 +1917,12 @@ private fun CarRootV2(pageState: MutableState<Page>) {
             // 和用户显式点名"虚拟屏"的应用。其余一律全屏 —— "自动"不再等于"塞进虚拟屏"，
             // 车机上被系统改投、触摸要 root 注入那套问题太多。
             if (pane || mode == Prefs.MODE_VIRT) {
-                // 先看检测结果：无 Root 能力检测通过就直接走标准容器，不碰 su；
-                // 只有检测已确认当前系统无 Root 不支持容器时，才在用户点开容器时申请 Root。
+                // 只有用户在容器向导中明确授权后才请求 Root。语音和自动跳转保留全屏退路。
                 val standard = com.example.carlauncher.util.ContainerProbe.isStandard(ctx)
-                if (!standard && !com.example.carlauncher.util.RootShell.isKnownRooted()) {
-                    if (containerEnabling) return
-                    containerEnabling = true
-                    val checking = com.example.carlauncher.util.ContainerProbe.uiState(ctx) ==
-                        com.example.carlauncher.util.ContainerProbe.UiState.CHECKING
-                    Toast.makeText(
-                        ctx,
-                        if (checking) "正在检测容器能力…" else "检测到容器需要 Root，正在申请权限…",
-                        Toast.LENGTH_LONG
-                    ).show()
-                    Thread {
-                        val cap = runCatching {
-                            com.example.carlauncher.util.ContainerProbe.probe(ctx)
-                        }.getOrDefault("")
-                        val standardNow = cap == "standard"
-                        val ok = if (standardNow) true else runCatching {
-                            com.example.carlauncher.util.RootShell.reset()
-                            com.example.carlauncher.util.RootShell.grant()
-                        }.getOrDefault(false)
-                        android.os.Handler(android.os.Looper.getMainLooper()).post {
-                            containerEnabling = false
-                            if (standardNow) {
-                                Prefs.setContainerMode(ctx, true)
-                                containerState = com.example.carlauncher.util.ContainerProbe.uiState(ctx)
-                                openInContainer(pkg, expand = false, pane = true)
-                            } else if (ok) {
-                                com.example.carlauncher.util.ContainerProbe.markRootGranted(ctx)
-                                Prefs.setContainerMode(ctx, true)
-                                containerState = com.example.carlauncher.util.ContainerProbe.uiState(ctx)
-                                runCatching { com.example.carlauncher.util.InputDaemon.warmUp(ctx) }
-                                openInContainer(pkg, expand = false, pane = true)
-                            } else {
-                                com.example.carlauncher.util.ContainerProbe.markRootFailed(ctx)
-                                containerState = com.example.carlauncher.util.ContainerProbe.uiState(ctx)
-                                val label = appLabelOf(ctx, pkg)
-                                AppPanes.clearFreeform()
-                                AppPanes.close()
-                                focused = false
-                                Toast.makeText(
-                                    ctx,
-                                    "车机系统没有授予 root，「$label」用不了容器，已按全屏打开",
-                                    Toast.LENGTH_LONG
-                                ).show()
-                                runCatching {
-                                    AppRepository.launchIntent(ctx, pkg)?.let { ctx.startActivity(it) }
-                                }
-                            }
-                        }
-                    }.apply { isDaemon = true; name = "pane-root-grant" }.start()
+                if (!Prefs.isContainerMode(ctx) || (!standard && !com.example.carlauncher.util.RootShell.isKnownRooted())) {
+                    pinnedApp = false
+                    runCatching { AppRepository.launchIntent(ctx, pkg)?.let { ctx.startActivity(it) } }
                     return
-                }
-                if (!standard) {
-                    Prefs.setContainerMode(ctx, true)
-                    containerState = com.example.carlauncher.util.ContainerProbe.uiState(ctx)
                 }
                 AppPanes.clearFreeform()
                 AppPanes.open(ctx, pkg)
@@ -2021,9 +1971,7 @@ private fun CarRootV2(pageState: MutableState<Page>) {
         /**
          * 应用面板 / 运行栏启动应用：一律默认全屏。
          *
-         * 容器只剩首页那一个展示位，其余应用不再塞进虚拟屏或自由窗口 ——
-         * 这套多窗口玩法在这台车机上问题太多（跨屏启动被改投、触摸要 root
-         * 注入、输入法只认主屏）。分屏等功能之后再单独研究。
+         * 首页容器独立管理。只有用户在应用页明确选择分屏或小窗时才切换窗口。
          */
         fun launchFull(pkg: String) {
             // 只有"首页那一格里现在真跑着这个应用"才走搬移那条路：把容器里
@@ -2205,56 +2153,16 @@ private fun CarRootV2(pageState: MutableState<Page>) {
             runCatching { AppRepository.launchFromTap(ctx, pkg) }
         }
 
-        /**
-         * 点「授权并启用」：先复核无 Root 能力检测，只有检测确认必须 Root 才申请授权。
-         * 检测发现当前 ROM 本身支持无 Root 容器时，不会弹 su，直接开启。
-         */
-        fun enableContainerFromHome() {
-            if (containerEnabling) return
-            containerEnabling = true
-            Toast.makeText(
-                ctx,
-                "检测到当前系统需要 Root，正在申请，屏幕弹授权框就点『允许』",
-                Toast.LENGTH_LONG
-            ).show()
-            Thread {
-                val cap = runCatching {
-                    com.example.carlauncher.util.ContainerProbe.probe(ctx)
-                }.getOrDefault("")
-                val standard = cap == "standard"
-                val ok = if (standard) true else runCatching {
-                    com.example.carlauncher.util.RootShell.reset()
-                    com.example.carlauncher.util.RootShell.grant()
-                }.getOrDefault(false)
-                android.os.Handler(android.os.Looper.getMainLooper()).post {
-                    containerEnabling = false
-                    when {
-                        standard -> {
-                            Prefs.setContainerMode(ctx, true)
-                            containerState = com.example.carlauncher.util.ContainerProbe.uiState(ctx)
-                            Toast.makeText(
-                                ctx, "检测通过：当前系统无需 Root，已开启应用容器", Toast.LENGTH_LONG
-                            ).show()
-                        }
-                        ok -> {
-                            com.example.carlauncher.util.ContainerProbe.markRootGranted(ctx)
-                            Prefs.setContainerMode(ctx, true)
-                            containerState = com.example.carlauncher.util.ContainerProbe.uiState(ctx)
-                            runCatching { com.example.carlauncher.util.InputDaemon.warmUp(ctx) }
-                            Toast.makeText(ctx, "已开启应用容器", Toast.LENGTH_SHORT).show()
-                        }
-                        else -> {
-                            com.example.carlauncher.util.ContainerProbe.markRootFailed(ctx)
-                            containerState = com.example.carlauncher.util.ContainerProbe.uiState(ctx)
-                            Toast.makeText(
-                                ctx,
-                                "没有获得 Root 权限，容器暂时用不了；仍可使用全屏导航和桌面其它功能",
-                                Toast.LENGTH_LONG
-                            ).show()
-                        }
-                    }
-                }
-            }.apply { isDaemon = true; name = "enable-container" }.start()
+        if (containerGuide) {
+            com.example.carlauncher.ui.ContainerGuide(
+                initial = 0,
+                onClose = {
+                    containerGuide = false
+                    containerState = com.example.carlauncher.util.ContainerProbe.uiState(ctx)
+                },
+                onHome = { page = Page.HOME },
+                onFull = { launchNavigationFull() }
+            )
         }
 
         fun onDockSelect(key: String) {
@@ -2408,7 +2316,9 @@ private fun CarRootV2(pageState: MutableState<Page>) {
                     }
             ) {
                 // ---- 顶：状态栏（半透明，压在壁纸上） ----
-                StatusBar(
+                if (multiWindow) {
+                    Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
+                } else StatusBar(
                     onWallpaper = true,
                     // 首页大时钟只替代附加日期和天气，顶栏左侧保留时间。
                     hideDateWeather = page == Page.HOME && !focused && !layoutEditing &&
@@ -2804,8 +2714,7 @@ private fun CarRootV2(pageState: MutableState<Page>) {
                                     onOpenApps = { focused = false; page = Page.APPS },
                                     onOpenMusic = { openMusicApp(preferCurrentSource = true) },
                                     containerState = containerState,
-                                    containerEnabling = containerEnabling,
-                                    onEnableContainer = { enableContainerFromHome() },
+                                    onEnableContainer = { containerGuide = true },
                                     onOpenFullscreenNav = { launchNavigationFull() },
                                     modifier = Modifier.fillMaxSize()
                                 )

@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.example.carlauncher.data.Wallpaper
 import com.example.carlauncher.music.LyricAccess
 import com.example.carlauncher.net.ToolInstaller
 import com.example.carlauncher.theme.LocalTokens
@@ -104,7 +105,7 @@ internal fun SetupGuide(expanded: Boolean, expand: (Boolean) -> Unit, chooseMusi
             val problem = remember(tick, tool) { ToolInstaller.unsupported(ctx, tool) }
             val usage = when (tool.id) {
                 "voice" -> "离线唤醒和语音指令，需要麦克风"
-                "wallpaper" -> "导入图片、视频和动态场景"
+                "wallpaper" -> "导入图片、视频和动态场景。打开山野壁纸，选中场景后点「使用」"
                 "island" -> "显示导航和音乐，需要悬浮窗"
                 else -> "读取车况，需要蓝牙 OBD 适配器"
             }
@@ -116,6 +117,8 @@ internal fun SetupGuide(expanded: Boolean, expand: (Boolean) -> Unit, chooseMusi
         }
     }
     Section("3  只授权需要的功能") {
+        SettingRow("应用容器","检查首页布局、系统权限和可选补丁。只用全屏导航可跳过。",
+            "去设置", false) { navigate(3, 0, "应用容器") }
         SettingRow("音乐与导航通知","授予山野桌面通知使用权，以获取媒体状态并控制播放。",
             if(check.notifications) "已授权" else "去授权",check.notifications) { NotifAccess.openSettings(ctx) }
         SettingRow("山野桌面悬浮窗","语音选点和备用语音面板需要此权限。候选列表还需地理服务。",
@@ -154,7 +157,8 @@ internal fun SetupGuide(expanded: Boolean, expand: (Boolean) -> Unit, chooseMusi
             30 -> "Android 11 接口 · 语音开机后请先进入桌面"
             else -> "蓝牙感知需附近设备权限，语音开机后请先进入桌面"
         })
-        InfoLine("山野动态壁纸",check.wall)
+        val direct = remember(check, Wallpaper.version.value) { Wallpaper.isDesktopLive(ctx) }
+        InfoLine("山野动态壁纸", if (direct) "已启用山野桌面直放" else check.wall)
         InfoLine("车况桥蓝牙 LE",if (check.ble) "系统声明支持，仍需适配器和扫描权限" else "系统未声明 BLE 支持")
         SettingRow("设备适配与诊断","检查分屏、后台管理和系统权限。基础桌面无需 Root。",
             "查看",false) { navigate(6,1,"") }
@@ -192,10 +196,13 @@ private class SetupState(ctx: Context) {
     val mic = voice && ctx.packageManager.checkPermission(android.Manifest.permission.RECORD_AUDIO,
         "com.shanoye.voice") == PackageManager.PERMISSION_GRANTED
     val ble = ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE)
+    private val gl = ctx.getSystemService(android.app.ActivityManager::class.java)
+        ?.deviceConfigurationInfo?.reqGlEsVersion ?: 0
     val wall = when {
-        !ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_LIVE_WALLPAPER) -> "壁纸 0.2.92 起支持栖湖静态日夜背景"
-        (ctx.getSystemService(android.app.ActivityManager::class.java)?.deviceConfigurationInfo?.reqGlEsVersion ?: 0) in 1 until 0x30000 -> "请安装壁纸 0.2.92 或更新版本，栖湖会自动适配"
-        Build.VERSION.SDK_INT < 29 -> "请使用 0.2.86 起的版本。使用系统字体，视频需能直接解码"
+        gl in 1 until 0x20000 -> "图形能力有限，可使用栖湖静态日夜背景"
+        !ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_LIVE_WALLPAPER) -> "缺少系统选择器时，壁纸 0.2.95 起可尝试桌面直放。不可用时可选栖湖静态日夜背景"
+        gl in 0x20000 until 0x30000 -> "栖湖可自动适配为兼容动态或静态背景"
+        Build.VERSION.SDK_INT < 29 -> "建议使用壁纸 0.2.95 或更新版本。使用系统字体，视频需能直接解码"
         else -> "系统满足基本要求，效果取决于场景"
     }
 }

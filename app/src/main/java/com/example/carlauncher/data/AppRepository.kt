@@ -91,7 +91,13 @@ object AppRepository {
             val rx = object : BroadcastReceiver() {
                 override fun onReceive(c: Context?, i: Intent?) {
                     if (i?.data?.schemeSpecificPart == SystemLiveWallpaper.OWN_PKG) {
-                        if (i.action == Intent.ACTION_PACKAGE_REMOVED && !i.getBooleanExtra(Intent.EXTRA_REPLACING, false)) {
+                        val replacing = i.getBooleanExtra(Intent.EXTRA_REPLACING, false)
+                        val removed = i.action == Intent.ACTION_PACKAGE_REMOVED && !replacing
+                        // 升级时仅在 PACKAGE_REPLACED 后重连，避开包短暂不可用的间隙。
+                        if (!replacing || i.action == Intent.ACTION_PACKAGE_REPLACED) {
+                            Wallpaper.onDesktopWallpaperPackageChanged(app, removed)
+                        }
+                        if (removed) {
                             Wallpaper.setLakeStill(app, false)
                         } else if (i.action == Intent.ACTION_PACKAGE_REPLACED && Wallpaper.lakeStill(app)) {
                             Wallpaper.onSystemWallpaperChanged()
@@ -251,25 +257,10 @@ object AppRepository {
     }
 
 
-    /**
-     * 打开应用。
-     *
-     * 容器模式：进的是那个**固定的双格容器页**，这个应用绑到左格，
-     * 右格保留用户上次绑的（默认是音乐）。格子的位置是布局本身定死的，
-     * 不随应用变化 —— 换应用只换格子里跑的东西，格子不动。
-     * 容器里起不来会停在容器页并显示原因，用户可以点「全屏」在主屏打开。
-     * 前置判一次 root，是为了避免"白闪一下又弹回来"。
-     */
+    /** 普通启动保持全屏。用户从应用页明确选择分屏或小窗时走 WindowActions。 */
     fun launch(ctx: Context, pkg: String): Boolean {
         // 记一笔"这是人点的"：开机守护据此区分自启应用和用户主动打开
         com.example.carlauncher.util.UserLaunch.mark()
-        // 多窗口这一套（虚拟屏嵌桌面 / 自由窗口 / 双格分屏）暂时停用：
-        // 除首页容器外，一切应用都按系统默认的全屏打开。
-        //
-        // 原因不是"懒得做"，是这套东西在这台 ROM 上代价太高：跨屏启动要被
-        // 系统静默改投主屏、容器里的触摸得靠 root 逐条注入、输入法还只认
-        // 主屏。首页容器那条路继续用虚拟屏，其余一律全屏，稳定优先。
-        // 分屏以后要恢复，从这里和 DockBar 的入口一起加回来即可。
         return launchFullscreen(ctx, pkg)
     }
 

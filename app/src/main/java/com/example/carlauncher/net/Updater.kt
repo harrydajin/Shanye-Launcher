@@ -69,7 +69,7 @@ object Updater {
     }.getOrDefault("—")
 
     internal suspend fun check(ctx: Context, catalog: Lazy<Result<CommunityReleases.Catalog>>? = null, comparePublic: Boolean = false) {
-        if (state.value.busy) return
+        if (state.value.busy || DesktopRollback.busy) return
         try {
             checkNow(ctx, catalog, comparePublic)
         } finally {
@@ -148,7 +148,7 @@ object Updater {
     /** 下载 + 安装。装完进程会被系统杀掉，由守护进程把桌面拉回来 */
     suspend fun downloadAndInstall(ctx: Context) {
         val info = state.value.remote ?: return
-        if (state.value.busy || !state.value.hasUpdate) return
+        if (state.value.busy || DesktopRollback.busy || !state.value.hasUpdate) return
         val pause = InstallAccess.pauseReason(ctx)
         if (pause == null && !InstallAccess.ready(ctx)) return
         if (pause != null && state.value.pendingInstall) {
@@ -356,9 +356,13 @@ object Updater {
     }
 
     private suspend fun install(ctx: Context, apk: File, info: Info): String {
-        val root = RootShell.isKnownRooted()
         InstallAccess.pauseReason(ctx)?.let { return "已下载，$it" }
         if (!info.current(ctx)) return "更新源已切换，请重新检查"
+        return submitVerified(ctx, apk, info.versionName)
+    }
+
+    internal suspend fun submitVerified(ctx: Context, apk: File, expectedName: String): String {
+        val root = RootShell.isKnownRooted()
         if (root) {
             val component = android.content.ComponentName(ctx, com.example.carlauncher.MainActivity::class.java)
                 .flattenToString()
@@ -371,8 +375,8 @@ object Updater {
             }
             return when {
                 result?.lineSequence()?.any { it.trim() == "Success" } == true &&
-                    localVersionName(ctx) == info.versionName -> "已安装 ${info.versionName}"
-                result?.contains("INSUFFICIENT_STORAGE") == true -> "空间不足，清理后点确认安装"
+                    localVersionName(ctx) == expectedName -> "已安装 $expectedName"
+                result?.contains("INSUFFICIENT_STORAGE") == true -> "空间不足，清理后再试"
                 else -> "未确认桌面更新，已保留安装包，请重试或用 U 盘安装"
             }
         }

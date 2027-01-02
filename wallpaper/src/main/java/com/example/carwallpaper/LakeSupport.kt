@@ -1,11 +1,54 @@
 package com.example.carwallpaper
 
+import android.app.Activity
 import android.app.ActivityManager
 import android.app.WallpaperManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
+import android.widget.Toast
+
+/** The OEM may omit its feature declaration but still install a working picker. */
+internal enum class LiveAccess {
+    ACTIVE, DIRECT, CHOOSER, DESKTOP, MISSING, BLOCKED;
+
+    companion object {
+        fun detect(active: Boolean, permitted: Boolean, direct: Boolean, chooser: Boolean, desktop: Boolean = false) = when {
+            active -> ACTIVE
+            !permitted -> BLOCKED
+            direct -> DIRECT
+            chooser -> CHOOSER
+            desktop -> DESKTOP
+            else -> MISSING
+        }
+    }
+}
+
+/** The catalog, settings and import never require a system wallpaper picker. */
+internal data class WallpaperSupport(val gl: Int, val access: LiveAccess, val driverFallback: Boolean = false) {
+    val previewMode = when {
+        gl in 1 until 0x20000 -> LakeMode.STATIC
+        driverFallback || gl in 0x20000 until 0x30000 -> LakeMode.COMPAT
+        else -> LakeMode.FULL
+    }
+    val desktopMode = when (access) {
+        LiveAccess.MISSING, LiveAccess.BLOCKED -> LakeMode.STATIC
+        else -> previewMode
+    }
+    val canApplyScenes get() = desktopMode == LakeMode.FULL
+    val desktopPlayback get() = access == LiveAccess.DESKTOP && desktopMode != LakeMode.STATIC
+    fun isPlaying(enabled: Boolean, directEnabled: Boolean) =
+        enabled && (access == LiveAccess.ACTIVE || (desktopPlayback && directEnabled))
+    fun isPlaying(ctx: Context) = isPlaying(SceneStore.isEnabled(ctx), DesktopBridge.directEnabled(ctx))
+    fun useLakePreview(lake: Boolean) = lake && !canApplyScenes
+    val reason get() = when {
+        access == LiveAccess.BLOCKED -> "系统限制设置动态壁纸"
+        access == LiveAccess.MISSING -> "未找到系统动态壁纸选择器"
+        driverFallback -> "图形驱动已切换为兼容模式"
+        previewMode != LakeMode.FULL -> "当前图形能力为 OpenGL ES ${LakeSupport.version(gl)}"
+        else -> ""
+    }
+}
 
 internal enum class LakeMode(val label: String) {
     FULL("完整动态"), COMPAT("兼容动态"), STATIC("静态日夜")
@@ -78,17 +121,42 @@ internal object LakeSupport {
     fun gl(ctx: Context) = ctx.getSystemService(ActivityManager::class.java)
         ?.deviceConfigurationInfo?.reqGlEsVersion ?: 0
 
-    fun screen(ctx: Context): LakeMode {
+    private fun chooser() = Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER)
+
+    fun inspect(ctx: Context): WallpaperSupport {
         val pm = ctx.packageManager
         val active = active(ctx)
-        // 手动降档不能隐藏其他场景，也不能让用户失去切回完整模式的入口。
-        if (active && driverFallback) return LakeMode.COMPAT
-        val picker = runCatching {
+        val permitted = active || runCatching {
             val wm = WallpaperManager.getInstance(ctx)
-            wm.isWallpaperSupported && wm.isSetWallpaperAllowed &&
-                request(ctx).resolveActivity(pm) != null
+            wm.isWallpaperSupported && wm.isSetWallpaperAllowed
         }.getOrDefault(false)
-        return choose(gl(ctx), active || pm.hasSystemFeature(PackageManager.FEATURE_LIVE_WALLPAPER),
-            picker, active)
+        val direct = !active && permitted && runCatching { request(ctx).resolveActivity(pm) != null }.getOrDefault(false)
+        val generic = !active && permitted && !direct && runCatching {
+            chooser().resolveActivity(pm) != null
+        }.getOrDefault(false)
+        val desktop = !active && permitted && !direct && !generic && DesktopBridge.supportsDirect(ctx)
+        val access = LiveAccess.detect(active, permitted, direct, generic, desktop)
+        return WallpaperSupport(gl(ctx), access, driverFallback && (active || (desktop && DesktopBridge.directEnabled(ctx))))
+    }
+
+    fun screen(ctx: Context) = inspect(ctx).desktopMode
+
+    /** Opening a picker does not mean the service was activated. The caller verifies on return. */
+    fun confirm(activity: Activity, code: Int): Boolean {
+        val support = inspect(activity)
+        if (support.desktopPlayback || support.access == LiveAccess.BLOCKED || support.previewMode == LakeMode.STATIC) return false
+        val choices = if (support.access == LiveAccess.CHOOSER) listOf(chooser(), request(activity))
+            else listOf(request(activity), chooser())
+        for (intent in choices) {
+            try {
+                activity.startActivityForResult(intent, code)
+            } catch (_: RuntimeException) {
+                continue
+            }
+            if (intent.action == WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER)
+                Toast.makeText(activity, "请选择「山野壁纸」并确认", Toast.LENGTH_LONG).show()
+            return true
+        }
+        return false
     }
 }

@@ -37,6 +37,33 @@ class ReleaseChecks(unittest.TestCase):
                 scan("APK!/app.apk", apk(pkg, notice, path), errors, 1)
                 self.assertEqual(bool(errors), blocked, errors)
 
+    def test_recovery_needs_verified_index_and_its_own_attribution(self):
+        font = b"\x00\x01\x00\x00fixture"
+        home, credit = "com.example.carlauncher", "MiSans · 小米"
+        def apk(pkg, notice, entries):
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w") as z:
+                z.writestr("AndroidManifest.xml", pkg.encode("utf-16-le"))
+                z.writestr("classes.dex", notice.encode())
+                for path, body in entries.items():
+                    z.writestr(path, body)
+            return buf.getvalue()
+        with patch("check_public.MISANS_SHA256", hashlib.sha256(font).hexdigest()):
+            for change in ("valid", "no-credit", "wrong-app", "path", "digest", "missing", "private", "outer"):
+                entries = {"res/9A.ttf": font}
+                if change == "private":
+                    entries["lib/arm64-v8a/libaec.so"] = b"private"
+                child = apk("other" if change == "wrong-app" else home,
+                            "" if change == "no-credit" else credit, entries)
+                sha = hashlib.sha256(child).hexdigest() if change != "digest" else "0" * 64
+                folder = "assets/desktop-restore/"
+                files = {"wrong.apk" if change == "path" else folder + "0.7.58.apk": child}
+                if change != "missing":
+                    files[folder + "index.txt"] = f"0.7.58 {len(child)} {sha}\n".encode()
+                errors = set()
+                scan("APK!/app.apk", apk(home, "" if change == "outer" else credit, files), errors, 1)
+                self.assertEqual(bool(errors), change != "valid", (change, errors))
+
     def test_annotation_indices_and_real_addresses(self):
         # Kotlin metadata in the wallpaper release references getMistColor,
         # getMistDensity and getMode in sequence. The bytes resemble an address.

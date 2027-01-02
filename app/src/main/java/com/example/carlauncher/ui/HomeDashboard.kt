@@ -440,7 +440,7 @@ private fun ContainerLockedCard(
                     .padding(horizontal = 10.dp, vertical = 3.dp)
             ) {
                 Text(
-                    text = if (checking) "正在检测" else "检测结果：需要 Root",
+                    text = if (checking) "正在检测" else "需要配置",
                     color = t.accent,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium
@@ -455,10 +455,11 @@ private fun ContainerLockedCard(
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = if (checking)
-                    "正在检测当前系统能否无 Root 启动容器…\n检测完成前可先使用全屏导航"
-                else
-                    "检测到当前系统无 Root 无法启动容器\n授权 Root 后可启用，或先使用全屏导航",
+                text = when {
+                    checking -> "正在检测当前系统能否无 Root 启动容器…\n检测完成前可先使用全屏导航"
+                    state == ContainerProbe.UiState.DISABLED -> "开启后可在首页显示指定应用\n也可以直接使用全屏导航"
+                    else -> "当前系统需要 Root 授权\n可按步骤配置，或直接使用全屏导航"
+                },
                 color = t.textTertiary,
                 fontSize = 13.sp,
                 lineHeight = 19.sp,
@@ -470,7 +471,7 @@ private fun ContainerLockedCard(
                     when {
                         checking -> "检测中…"
                         enabling -> "正在申请…"
-                        else -> "授权并启用"
+                        else -> "设置容器"
                     },
                     if (checking) t.textPrimary.copy(alpha = 0.08f) else t.accent,
                     if (checking) t.textTertiary else t.onAccent

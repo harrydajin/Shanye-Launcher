@@ -1,0 +1,61 @@
+----07-two-one
+Stack id=6 bounds=[857,0][1280,720] displayId=0 userId=0
+  taskId=8: com.tencent.qqmusiccar/com.tencent.qqmusiccar.app.activity.AppStarterActivity bounds=[857,0][1280,720] userId=0 visible=true topActivity=ComponentInfo{com.tencent.qqmusiccar/com.tencent.qqmusiccar.app.activity.AppStarterActivity}
+Stack id=5 bounds=[0,0][847,720] displayId=0 userId=0
+  taskId=7: com.autonavi.amapauto/com.autonavi.auto.remote.fill.UsbFillActivity bounds=[0,0][847,720] userId=0 visible=true topActivity=ComponentInfo{com.autonavi.amapauto/com.autonavi.amapauto.MainMapActivity}
+Stack id=0 bounds=[150,0][1280,720] displayId=0 userId=0
+  taskId=2: com.example.carlauncher/com.example.carlauncher.MainActivity bounds=[150,0][1280,720] userId=0 visible=false topActivity=ComponentInfo{com.example.carlauncher/com.example.carlauncher.MainActivity}
+  Stack #6: type=standard mode=split-screen-secondary
+  Stack #5: type=standard mode=split-screen-primary
+  Stack #0: type=home mode=split-screen-secondary
+----44-hot-done
+Stack id=17 bounds=[772,0][1280,720] displayId=0 userId=0
+  taskId=18: com.tencent.qqmusiccar/com.tencent.qqmusiccar.app.activity.AppStarterActivity bounds=[772,0][1280,720] userId=0 visible=true topActivity=ComponentInfo{com.tencent.qqmusiccar/com.tencent.qqmusiccar.app.activity.AppStarterActivity}
+Stack id=19 bounds=[0,0][762,720] displayId=0 userId=0
+  taskId=20: com.android.settings/com.android.settings.homepage.SettingsHomepageActivity bounds=[0,0][762,720] userId=0 visible=true topActivity=ComponentInfo{com.autonavi.amapauto/com.autonavi.amapauto.MainMapActivity}
+  taskId=16: com.autonavi.amapauto/com.autonavi.auto.remote.fill.UsbFillActivity bounds=[0,0][762,720] userId=0 visible=true topActivity=ComponentInfo{com.autonavi.amapauto/com.autonavi.amapauto.MainMapActivity}
+Stack id=18 bounds=[772,0][1280,720] displayId=0 userId=0
+  taskId=19: com.android.launcher3/com.android.quickstep.RecentsActivity bounds=[772,0][1280,720] userId=0 visible=false topActivity=ComponentInfo{com.android.launcher3/com.android.quickstep.RecentsActivity}
+Stack id=0 bounds=[150,0][1280,720] displayId=0 userId=0
+  taskId=2: com.example.carlauncher/com.example.carlauncher.MainActivity bounds=[150,0][1280,720] userId=0 visible=false topActivity=ComponentInfo{com.example.carlauncher/com.example.carlauncher.MainActivity}
+  Stack #17: type=standard mode=split-screen-secondary
+  Stack #19: type=standard mode=split-screen-primary
+  Stack #18: type=recents mode=split-screen-secondary
+  Stack #0: type=home mode=split-screen-secondary
+----45-split-home
+Stack id=0 bounds=[150,0][1280,720] displayId=0 userId=0
+  taskId=2: com.example.carlauncher/com.example.carlauncher.MainActivity bounds=[150,0][1280,720] userId=0 visible=true topActivity=ComponentInfo{com.example.carlauncher/com.example.carlauncher.MainActivity}
+Stack id=17 bounds=[772,0][1280,720] displayId=0 userId=0
+  taskId=18: com.tencent.qqmusiccar/com.tencent.qqmusiccar.app.activity.AppStarterActivity bounds=[772,0][1280,720] userId=0 visible=false topActivity=ComponentInfo{com.tencent.qqmusiccar/com.tencent.qqmusiccar.app.activity.AppStarterActivity}
+Stack id=19 bounds=[0,0][140,720] displayId=0 userId=0
+  taskId=20: com.android.settings/com.android.settings.homepage.SettingsHomepageActivity bounds=[0,0][762,720] userId=0 visible=true topActivity=ComponentInfo{com.autonavi.amapauto/com.autonavi.amapauto.MainMapActivity}
+  taskId=16: com.autonavi.amapauto/com.autonavi.auto.remote.fill.UsbFillActivity bounds=[0,0][762,720] userId=0 visible=true topActivity=ComponentInfo{com.autonavi.amapauto/com.autonavi.amapauto.MainMapActivity}
+Stack id=18 bounds=[772,0][1280,720] displayId=0 userId=0
+  taskId=19: com.android.launcher3/com.android.quickstep.RecentsActivity bounds=[772,0][1280,720] userId=0 visible=false topActivity=ComponentInfo{com.android.launcher3/com.android.quickstep.RecentsActivity}
+  Stack #0: type=home mode=split-screen-secondary
+  Stack #17: type=standard mode=split-screen-secondary
+  Stack #19: type=standard mode=split-screen-primary
+  Stack #18: type=recents mode=split-screen-secondary
+----47-finish
+Stack id=0 bounds=[0,0][1280,720] displayId=0 userId=0
+  taskId=2: com.example.carlauncher/com.example.carlauncher.MainActivity bounds=[0,0][1280,720] userId=0 visible=true topActivity=ComponentInfo{com.example.carlauncher/com.example.carlauncher.MainActivity}
+Stack id=18 bounds=[0,0][1280,720] displayId=0 userId=0
+  taskId=19: com.android.launcher3/com.android.quickstep.RecentsActivity bounds=[0,0][1280,720] userId=0 visible=false topActivity=ComponentInfo{com.android.launcher3/com.android.quickstep.RecentsActivity}
+  Stack #0: type=home mode=fullscreen
+  Stack #18: type=recents mode=fullscreen
+----25-mini-map
+Stack id=8 bounds=[0,0][1280,720] displayId=0 userId=0
+  taskId=10: com.tencent.qqmusiccar/com.tencent.qqmusiccar.app.activity.AppStarterActivity bounds=[10,66][1270,635] userId=0 visible=true topActivity=ComponentInfo{com.autonavi.amapauto/com.autonavi.amapauto.MainMapActivity}
+  taskId=7: com.autonavi.amapauto/com.autonavi.auto.remote.fill.UsbFillActivity bounds=[760,235][1256,619] userId=0 visible=true topActivity=ComponentInfo{com.autonavi.amapauto/com.autonavi.amapauto.MainMapActivity}
+Stack id=0 bounds=[0,0][1280,720] displayId=0 userId=0
+  taskId=2: com.example.carlauncher/com.example.carlauncher.MainActivity bounds=[0,0][1280,720] userId=0 visible=true topActivity=ComponentInfo{com.example.carlauncher/com.example.carlauncher.MainActivity}
+  Stack #8: type=standard mode=freeform
+  Stack #0: type=home mode=fullscreen
+----26-mini-rear
+Stack id=8 bounds=[0,0][1280,720] displayId=0 userId=0
+  taskId=7: com.autonavi.amapauto/com.autonavi.auto.remote.fill.UsbFillActivity bounds=[760,235][1256,619] userId=0 visible=true topActivity=ComponentInfo{com.tencent.qqmusiccar/com.tencent.qqmusiccar.app.activity.AppStarterActivity}
+  taskId=10: com.tencent.qqmusiccar/com.tencent.qqmusiccar.app.activity.AppStarterActivity bounds=[10,66][1270,635] userId=0 visible=true topActivity=ComponentInfo{com.tencent.qqmusiccar/com.tencent.qqmusiccar.app.activity.AppStarterActivity}
+Stack id=0 bounds=[0,0][1280,720] displayId=0 userId=0
+  taskId=2: com.example.carlauncher/com.example.carlauncher.MainActivity bounds=[0,0][1280,720] userId=0 visible=true topActivity=ComponentInfo{com.example.carlauncher/com.example.carlauncher.MainActivity}
+  Stack #8: type=standard mode=freeform
+  Stack #0: type=home mode=fullscreen

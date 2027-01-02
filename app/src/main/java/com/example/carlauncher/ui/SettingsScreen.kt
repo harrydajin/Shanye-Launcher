@@ -129,9 +129,9 @@ import com.example.carlauncher.util.BloatControl
 import com.example.carlauncher.util.CarSettings
 import com.example.carlauncher.util.DeviceProfile
 import com.example.carlauncher.util.NotifAccess
-import com.example.carlauncher.util.PaneInject
 import com.example.carlauncher.util.RootShell
-import com.example.carlauncher.util.ContainerProbe
+import com.example.carlauncher.window.EdgeHandle
+import com.example.carlauncher.window.SystemSplitService
 import com.example.carlauncher.util.RootSplit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -435,156 +435,7 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
 
         val secContainer: @Composable () -> Unit = {
                 Section(null) {
-                    var containerOn by remember { mutableStateOf(Prefs.isContainerMode(ctx)) }
-                    var capUi by remember { mutableStateOf(ContainerProbe.uiState(ctx)) }
-                    LaunchedEffect(Unit) {
-                        if (capUi == ContainerProbe.UiState.CHECKING) {
-                            withContext(Dispatchers.IO) { ContainerProbe.probe(ctx) }
-                            capUi = ContainerProbe.uiState(ctx)
-                        }
-                    }
-                    val standard = ContainerProbe.isStandard(ctx)
-                    val rootReady = ContainerProbe.isRootReady(ctx)
-                    val (cw, ch) = DeviceProfile.containerWorkSize(ctx)
-                    SettingRow(
-                        title = "应用容器",
-                        desc = when {
-                            containerOn ->
-                                "开：应用跑在 ${cw}×${ch} 的虚拟屏里，底部功能栏不会压到应用画面"
-                            capUi == ContainerProbe.UiState.CHECKING ->
-                                "正在检测当前系统能否无 Root 启动容器…"
-                            standard ->
-                                "检测通过：当前系统无需 Root 即可启用容器"
-                            rooted != true && !rootReady ->
-                                "检测到当前系统需要 Root 才能启动容器；未授权时应用一律全屏打开，桌面其它功能不受影响"
-                            else ->
-                                "关：应用全屏铺满，底部悬浮栏会盖住画面最下面一条"
-                        },
-                        state = when {
-                            containerOn -> "已开启"
-                            capUi == ContainerProbe.UiState.CHECKING -> "检测中"
-                            standard -> "未开启（无需 Root）"
-                            rooted == true || rootReady -> "未开启"
-                            else -> "需 Root"
-                        },
-                        ok = containerOn
-                    ) {
-                        // 关闭容器不需要 root；开启时先按无 Root 能力检测结果决定是否申请 su
-                        if (containerOn) {
-                            containerOn = false
-                            Prefs.setContainerMode(ctx, false)
-                            Toast.makeText(ctx, "已关闭，应用恢复全屏启动", Toast.LENGTH_SHORT).show()
-                        } else if (standard) {
-                            containerOn = true
-                            Prefs.setContainerMode(ctx, true)
-                            Toast.makeText(ctx, "检测通过，当前系统无需 Root，容器已开启", Toast.LENGTH_SHORT).show()
-                        } else if (rooted == true || rootReady) {
-                            containerOn = true
-                            Prefs.setContainerMode(ctx, true)
-                            Toast.makeText(ctx, "已开启，回桌面点个应用试试", Toast.LENGTH_SHORT).show()
-                        } else {
-                            Toast.makeText(
-                                ctx,
-                                "检测到当前系统需要 Root，正在申请，屏幕弹授权框就点『允许』",
-                                Toast.LENGTH_LONG
-                            ).show()
-                            scope.launch {
-                                rooted = null
-                                val standardNow = withContext(Dispatchers.IO) {
-                                    ContainerProbe.isStandard(ctx) ||
-                                        ContainerProbe.probe(ctx) == ContainerProbe.STATE_STANDARD
-                                }
-                                val r = if (standardNow) true else withContext(Dispatchers.IO) {
-                                    RootShell.reset()
-                                    RootShell.grant()
-                                }
-                                capUi = ContainerProbe.uiState(ctx)
-                                rooted = r
-                                when {
-                                    standardNow -> {
-                                        containerOn = true
-                                        Prefs.setContainerMode(ctx, true)
-                                        Toast.makeText(
-                                            ctx,
-                                            "检测通过，当前系统无需 Root，容器已开启",
-                                            Toast.LENGTH_LONG
-                                        ).show()
-                                    }
-                                    r -> {
-                                        ContainerProbe.markRootGranted(ctx)
-                                        capUi = ContainerProbe.uiState(ctx)
-                                        containerOn = true
-                                        Prefs.setContainerMode(ctx, true)
-                                        Toast.makeText(
-                                            ctx,
-                                            "已拿到 root，容器已开启，回桌面点个应用试试",
-                                            Toast.LENGTH_LONG
-                                        ).show()
-                                    }
-                                    else -> {
-                                        ContainerProbe.markRootFailed(ctx)
-                                        capUi = ContainerProbe.uiState(ctx)
-                                        Toast.makeText(
-                                            ctx,
-                                            "未授予 root 权限，应用容器暂时用不了；桌面其它功能照常",
-                                            Toast.LENGTH_LONG
-                                        ).show()
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    var injState by remember { mutableStateOf(PaneInject.OFF) }
-            var probeRevision by remember { mutableIntStateOf(0) }
-            LaunchedEffect(probeRevision) {
-                injState = withContext(Dispatchers.IO) { PaneInject.state(ctx) }
-            }
-                    var injectDialog by remember { mutableStateOf(false) }
-                    fun recheckInject() {
-                        PaneInject.refresh()
-                        probeRevision++
-                        // 装补丁时会顺带把容器打开，这一行要跟着变
-                        containerOn = Prefs.isContainerMode(ctx)
-                    }
-                    SettingRow(
-                        title = "容器系统注入",
-                        desc = when (injState) {
-                            PaneInject.OFF ->
-                                "关：不改系统启动逻辑。ROM 本来就能把应用留在虚拟屏上时用这个"
-                            PaneInject.NO_MODULE ->
-                                "缺补丁模块：点进去装一下，再去 LSPosed 启用、重启一次"
-                            PaneInject.STALE ->
-                                "补丁没生效：在 LSPosed 里启用「系统框架」作用域，然后重启一次"
-                            else -> if (containerOn) {
-                                "已生效：容器里的页面不会再被搬回主屏"
-                            } else {
-                                "已生效；不过当前没开容器，实际用不上"
-                            }
-                        },
-                        state = when (injState) {
-                            PaneInject.OFF -> "已关闭"
-                            PaneInject.NO_MODULE -> "缺模块"
-                            PaneInject.STALE -> "未生效"
-                            else -> "已生效"
-                        },
-                        ok = injState == PaneInject.READY
-                    ) {
-                        if (injState == PaneInject.OFF) {
-                            Prefs.setPaneInject(ctx, true)
-                            recheckInject()
-                            Toast.makeText(ctx, "已开启，补丁逻辑马上生效", Toast.LENGTH_SHORT).show()
-                        } else {
-                            injectDialog = true
-                        }
-                    }
-                    if (injectDialog) {
-                        PaneInjectDialog(
-                            state = injState,
-                            onChanged = { recheckInject() },
-                            onDismiss = { injectDialog = false; recheckInject() }
-                        )
-                    }
+                    ContainerRows(onBack)
                     Spacer(Modifier.height(10.dp))
                     var launchPicker by remember { mutableStateOf(false) }
                     val modeCount = remember(launchPicker) {
@@ -594,7 +445,7 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                     SettingRow(
                         title = "应用启动方式",
                         desc = if (modeCount == 0)
-                            "默认按容器打开。某些应用放不进容器时，在这里单独指定"
+                            "普通应用默认全屏打开。可为不适合容器的应用单独指定启动方式"
                         else
                             "已单独指定 $modeCount 个应用",
                         state = "设置",
@@ -1050,6 +901,7 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                         Wallpaper.hasWallpaper(ctx, true) || !Wallpaper.dynamicPath(ctx, true).isNullOrBlank()
                     }
                     val liveWall = remember(wallVer) { Wallpaper.isSystemLive(ctx) }
+                    val direct = remember(wallVer) { Wallpaper.desktopSelected(ctx) }
                     val lakeStill = remember(wallVer) { Wallpaper.lakeStill(ctx) }
                     // 日、夜两张分开管；点任意一张都进入壁纸管理，可导入静态/动态壁纸与实况 JPG。
                     Row(
@@ -1058,7 +910,7 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                     ) {
                         WallCard(
                             title = "日间壁纸",
-                            sub = "点击管理壁纸",
+                            sub = if (direct) "关闭直放后显示" else "点击管理壁纸",
                             thumb = dayThumb,
                             night = false,
                             modifier = Modifier.weight(1f)
@@ -1067,7 +919,7 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                         }
                         WallCard(
                             title = "夜间壁纸",
-                            sub = "点击管理壁纸",
+                            sub = if (direct) "关闭直放后显示" else "点击管理壁纸",
                             thumb = nightThumb,
                             night = true,
                             modifier = Modifier.weight(1f)
@@ -1084,7 +936,19 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                     ) {
                         wallManagerOpen = true
                     }
-                    if (lakeStill) {
+                    if (direct) {
+                        Spacer(Modifier.height(10.dp))
+                        SettingRow(
+                            title = "山野壁纸 · 桌面直放",
+                            desc = if (liveWall) "在山野壁纸中切换场景。关闭后恢复之前的日夜壁纸。"
+                                else "壁纸服务暂不可用，当前显示原背景。可更新山野壁纸或关闭直放。",
+                            state = "关闭",
+                            ok = liveWall
+                        ) {
+                            if (!Wallpaper.setDesktopLive(ctx, false))
+                                Toast.makeText(ctx, "未能关闭桌面直放，请重试", Toast.LENGTH_SHORT).show()
+                        }
+                    } else if (lakeStill) {
                         Spacer(Modifier.height(10.dp))
                         SettingRow(
                             title = "山野 · 栖湖",
@@ -1934,8 +1798,8 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                         tool = wallpaper,
                         icon = com.example.carlauncher.R.drawable.tool_wallpaper,
                         title = "山野壁纸",
-                        installedHint = "打开后可导入图片、视频和 .mpkg。云端壁纸库需自行配置",
-                        missingHint = "支持本地图片、视频、.mpkg 和日夜过渡。联网壁纸库需配置云端",
+                        installedHint = "导入图片、视频和 .mpkg。缺少系统选择器时，0.2.95 起可尝试桌面直放",
+                        missingHint = "支持本地图片、视频、.mpkg 和日夜过渡。壁纸库联网需配置云端",
                         missingToast = "没找到山野壁纸，先装一次",
                     )
 
@@ -2085,6 +1949,9 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
             val snap = DeviceProfile.snapshot(ctx)
             val missingPerms = DeviceProfile.missingCorePermissions(ctx)
             var bootGuard by remember { mutableStateOf(Prefs.bootGuardEnabled(ctx)) }
+            val nativeSplit by SystemSplitService.connected.collectAsState()
+            var edgeEnabled by remember(nativeSplit) { mutableStateOf(EdgeHandle.enabled(ctx)) }
+            var splitOptions by remember { mutableStateOf(false) }
             var cleanup by remember { mutableStateOf(Prefs.deviceCleanupEnabled(ctx)) }
             val cleanupAvailable = DeviceProfile.hasDoFunWeather(ctx)
             Section("设备能力") {
@@ -2096,7 +1963,7 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                 InfoLine("蓝牙适配", snap.bluetoothAdapter)
                 InfoLine("系统设置入口", snap.settingsTarget)
                 InfoLine("导航", snap.navSummary)
-                InfoLine("动态壁纸", snap.liveWallpaper)
+                InfoLine("动态壁纸", if (Wallpaper.isDesktopLive(ctx)) "山野壁纸 · 桌面直放" else snap.liveWallpaper)
             }
             Section("权限与系统能力") {
                 SettingRow(
@@ -2124,7 +1991,7 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                 ) { NotifAccess.openSettings(ctx) }
                 SettingRow(
                     title = "Root 权限",
-                    desc = "容器、分屏、小部件、停用预装应用等增强功能会用到 Root；点击本行主动申请，未弹出授权框时按提示到 Magisk → 超级用户点左上角「+」勾选本应用，返回后自动复检",
+                    desc = "部分应用容器、自由小窗、停用预装应用等增强功能会用到 Root。系统分屏可使用无障碍服务。若未弹出授权框，请在 Magisk 的超级用户设置中勾选山野桌面，返回后自动复检。",
                     state = when {
                         rootRequesting -> "申请中"
                         rooted == true -> "已授权"
@@ -2142,6 +2009,51 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                         }
                     }
                 }
+                SettingRow(
+                    title = "边缘滑动分屏",
+                    desc = "全屏应用从左右边缘向内滑选应用。横滑中间竖条切换比例，滑到边缘恢复全屏。系统分屏无需 Root。",
+                    state = when {
+                        nativeSplit -> "系统分屏"
+                        edgeEnabled && overlays -> "Root 分屏"
+                        else -> "已关闭"
+                    },
+                    ok = nativeSplit || edgeEnabled && overlays
+                ) {
+                    when {
+                        nativeSplit -> SystemSplitService.current?.disableSelf()
+                        edgeEnabled -> { EdgeHandle.set(ctx, false); edgeEnabled = false }
+                        else -> splitOptions = true
+                    }
+                }
+                if (splitOptions) AlertDialog(
+                    onDismissRequest = { splitOptions = false },
+                    title = { Text("选择分屏方式") },
+                    text = { Text("在无障碍设置中手动开启「山野手势分屏」。系统会提示允许查看屏幕和控制操作。山野按你的手势切换分屏，按你的选择调整系统分隔条，仅在本机用应用包名和窗口位置判断结果，不读取界面文字、不上传。再次点此设置项可关闭服务。\n\n若车机不提供该操作，可选 Root 分屏，需另授悬浮窗权限。") },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            splitOptions = false
+                            runCatching { ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                                .onFailure { Toast.makeText(ctx, "请在系统设置中打开无障碍服务", Toast.LENGTH_LONG).show() }
+                        }) { Text("去开启系统分屏") }
+                    },
+                    dismissButton = {
+                        TextButton(enabled = !rootRequesting, onClick = {
+                            splitOptions = false
+                            if (!overlays) openOverlaySettings(ctx)
+                            else {
+                                rootRequesting = true
+                                RootShell.requestRootAsync(ctx, "边缘滑动分屏") { ok ->
+                                    rootRequesting = false
+                                    rooted = ok
+                                    if (ok && SystemSplitService.current == null) {
+                                        EdgeHandle.set(ctx, true)
+                                        edgeEnabled = EdgeHandle.enabled(ctx)
+                                    }
+                                }
+                            }
+                        }) { Text(if (overlays) "使用 Root" else "Root 模式授权悬浮窗") }
+                    }
+                )
                 SettingRow(
                     title = "开机静默自启",
                     desc = if (snap.isDefaultHome)
@@ -2299,6 +2211,7 @@ fun SettingsScreen(onBack: () -> Unit, compact: Boolean = false, modifier: Modif
                     ViewedUpdates(true)
                     UpdateHintSetting()
                     ChangeLogSetting(up.remote?.takeIf { up.hasUpdate && it.current(ctx) })
+                    RollbackSetting()
                     if (!github) SettingRow(
                         title = "更新通道",
                         desc = if (updateChannel == AppEndpoints.CHANNEL_STABLE)
@@ -3615,7 +3528,7 @@ private fun HomePickerDialog(
     }
 }
 
-/** 跳到本应用的"显示在其他应用上层"授权页，让悬浮分屏球能挂出来 */
+/** 跳到本应用的“显示在其他应用上层”授权页。 */
 private fun openOverlaySettings(ctx: Context) {
     val ok = runCatching {
         ctx.startActivity(
@@ -3802,7 +3715,7 @@ private fun pkgIconMap(ctx: android.content.Context, pkgs: List<String>): Map<St
 
 /** 选一个应用绑到首页左边那个容器里 */
 @Composable
-private fun ContainerAppDialog(onDismiss: () -> Unit) {
+internal fun ContainerAppDialog(onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val t = LocalTokens.current
     val apps = remember { com.example.carlauncher.data.AppRepository.load(ctx) }
@@ -4131,113 +4044,6 @@ private fun ThemePreviewCard(
             Spacer(Modifier.weight(1f))
             if (selected) {
                 Text("使用中", color = t.accent, fontSize = 12.sp)
-            }
-        }
-    }
-}
-
-/**
- * 容器系统注入的状态页：把"安装 → 去 LSPosed 启用 → 重启"三步摊开，
- * 按钮按当前状态给，用户不用记顺序。
- */
-@Composable
-private fun PaneInjectDialog(state: Int, onChanged: () -> Unit, onDismiss: () -> Unit) {
-    val t = LocalTokens.current
-    val ctx = LocalContext.current
-    var busy by remember { mutableStateOf(false) }
-    var note by remember { mutableStateOf("") }
-    var confirmRestart by remember { mutableStateOf(false) }
-
-    androidx.compose.ui.window.Dialog(onDismissRequest = { if (!busy) onDismiss() }) {
-        Box(
-            Modifier
-                .fillMaxWidth(0.72f)
-                .clip(RoundedCornerShape(themeShapes().cardCorner))
-                .background(t.surface)
-                .padding(22.dp)
-        ) {
-            Column {
-                Text(
-                    when (state) {
-                        PaneInject.NO_MODULE -> "需要补丁模块"
-                        PaneInject.STALE -> "补丁没生效"
-                        PaneInject.READY -> "补丁已生效"
-                        else -> "容器系统注入"
-                    },
-                    color = t.textPrimary,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    when (state) {
-                        PaneInject.NO_MODULE ->
-                            "这台系统的启动逻辑会把容器里的页面搬回主屏。装一个系统侧补丁就能修好，不用改 ROM。"
-                        PaneInject.STALE ->
-                            "模块装了，但没真的挂上。常见三种原因：LSPosed 里没启用、作用域没勾「系统框架」、启用后没重启。"
-                        else ->
-                            "已经生效，容器里的页面不会再被搬回主屏。"
-                    },
-                    color = t.textTertiary,
-                    fontSize = 13.sp
-                )
-                if (note.isNotBlank()) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(note, color = t.accent, fontSize = 13.sp)
-                }
-                Spacer(Modifier.height(16.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    when (state) {
-                        PaneInject.NO_MODULE -> {
-                            ActionChip(if (busy) "正在安装…" else "安装补丁模块") {
-                                if (!busy) {
-                                    busy = true
-                                    note = ""
-                                    PaneInject.install(ctx) { ok, msg ->
-                                        busy = false
-                                        note = msg
-                                        if (ok) onChanged()
-                                    }
-                                }
-                            }
-                            ActionChip("先不开，按系统原行为用") {
-                                Prefs.setPaneInject(ctx, false)
-                                onChanged()
-                                onDismiss()
-                            }
-                        }
-                        PaneInject.STALE -> {
-                            ActionChip("去 LSPosed 启用") {
-                                note = if (PaneInject.openLsposed(ctx))
-                                    "启用「系统框架」作用域后回来点重启"
-                                else
-                                    "没找到 LSPosed 管理器，请在模块管理器里手动启用"
-                            }
-                            ActionChip(if (confirmRestart) "确认重启（约 1 分钟）" else "重启生效") {
-                                if (confirmRestart) {
-                                    note = "正在重启，稍后会自动回到桌面"
-                                    PaneInject.restartZygote()
-                                } else {
-                                    confirmRestart = true
-                                    note = "画面会断一下，桌面会自动回来，不用手动开机"
-                                }
-                            }
-                            ActionChip("关掉注入") {
-                                Prefs.setPaneInject(ctx, false)
-                                onChanged()
-                                onDismiss()
-                            }
-                        }
-                        else -> {
-                            ActionChip("关掉注入") {
-                                Prefs.setPaneInject(ctx, false)
-                                onChanged()
-                                onDismiss()
-                            }
-                            ActionChip("关闭") { onDismiss() }
-                        }
-                    }
-                }
             }
         }
     }

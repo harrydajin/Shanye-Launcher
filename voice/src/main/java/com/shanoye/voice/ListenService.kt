@@ -25,6 +25,7 @@ import android.widget.Toast
 class ListenService : Service() {
 
     companion object {
+        internal val handoff = ListenHandoff { WakeService.resumeAfterListen() }
         /** 当前正在使用的识别服务（供设置页状态实时展示）；未在识别时为空串 */
         @Volatile
         private var activeAsrService = ""
@@ -93,6 +94,7 @@ class ListenService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        handoff.acquire()
         val f = android.content.IntentFilter(VoiceBridge.ACTION_STOP).apply { addAction("com.shanoye.voice.HOLD_NAV") }
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(stopRx, f, VoiceBridge.PERM_IPC, null, Context.RECEIVER_EXPORTED)
@@ -114,8 +116,8 @@ class ListenService : Service() {
             PluginReport.standby(this, VoiceBridge.wakeWord(this))
         }
         Log.i("ListenService", "onDestroy")
-        // 手动点麦克风/本轮收音结束后把常驻唤醒监听挂回来（连续对话由 Dialog 收尾回调负责）
-        WakeService.resumeAfterListen()
+        // 可能还有录音、识别、建连线程在清理。最后一个退出时再归还麦克风。
+        handoff.release()
         super.onDestroy()
     }
 
@@ -125,6 +127,10 @@ class ListenService : Service() {
         startForegroundNotice()
         when (intent?.action) {
             VoiceBridge.ACTION_LISTEN -> {
+                if (!WakeService.acceptsWakeRequest(intent)) {
+                    if (!turns.hasActive) stopSelf(startId)
+                    return START_NOT_STICKY
+                }
                 val id = turns.begin() ?: return START_NOT_STICKY
                 val muteMs = intent.getLongExtra(VoiceBridge.EXTRA_MUTE_MS, 0L)
                 val source = intent.getIntExtra(VoiceBridge.EXTRA_INTERRUPT, 0)
@@ -139,7 +145,7 @@ class ListenService : Service() {
                 if (shared != null) Log.i("ListenService", "插话收音已接管，保留开头")
                 // stopEngines()/openRecord 可能阻塞主线程（AudioRecord.stop 等），放到后台线程，
                 // 避免主线程被占住时连 MediaPlayer 的起播回调都延迟
-                Thread({
+                handoff.launch("voice-listen-start") {
                     runCatching {
                         // 正式开麦前先让常驻唤醒监听松开麦克风，避免同一进程两路录音并发
                         if (!turns.current(id)) return@runCatching
@@ -149,7 +155,7 @@ class ListenService : Service() {
                         Log.w("ListenService", "启动收音失败", it)
                         if (turns.current(id)) onSpeechResult(id, "")
                     }
-                }, "voice-listen-start").start()
+                }
             }
             // 用户点了浮层外面：立刻停手，不产生识别文字
             VoiceBridge.ACTION_STOP -> cancelListening()
@@ -297,9 +303,10 @@ class ListenService : Service() {
 
     private fun deliverResult(text: String, noSpeech: Boolean) {
         // 唤醒后一直没开口：安静收尾，不播“没听清”，更不要连续提示。
-        // 只有“既没本地过门限、也没识别出任何文字”才算静音；只要拿到文字就必须继续处理，
+        // 首句保留一次没听清提示。选点或续麦不因背景音反复提示；只要拿到文字就必须继续处理，
         // 否则车机麦克风信号偏低时会出现“面板已经显示识别结果，却没有任何反馈”。
-        if (noSpeech && text.isBlank() && Dialog.isActive()) {
+        if (text.isBlank() && Dialog.isActive() &&
+            ListenPolicy.quietExit(noSpeech, Dialog.isContinuation(), Dialog.choosingPlace())) {
             Log.i("ListenService", "等待开口超时，安静结束本轮会话")
             Dialog.onSilence(this)
             stopSelf()

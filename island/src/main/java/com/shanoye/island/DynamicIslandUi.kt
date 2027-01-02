@@ -309,7 +309,19 @@ internal fun DynamicIslandContentBody(
 ) {
     val media = state.media
     val weather = state.weather
-    val nav = state.nav
+    var cruiseOn by remember { mutableStateOf(Prefs.cruise(ctx)) }
+    val rawNav = state.nav
+    var dataTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(screenOn, rawNav.lanesUntil, rawNav.countUntil, cruiseOn) {
+        if (!screenOn || !cruiseOn) return@LaunchedEffect
+        for (end in listOf(rawNav.lanesUntil, rawNav.countUntil).sorted()) {
+            val wait = end - System.currentTimeMillis()
+            if (wait > 0L) { delay(wait); dataTick++ }
+        }
+    }
+    val nav = remember(rawNav, cruiseOn, dataTick, screenOn) {
+        CruisePolicy.forDisplay(rawNav, cruiseOn, System.currentTimeMillis())
+    }
     val plugins = state.plugins
     val system = state.system
     val driving = state.car.driving
@@ -380,7 +392,9 @@ internal fun DynamicIslandContentBody(
     val liveCarSpeed = if (speedExpired) null else car.freshSpeed(SystemClock.elapsedRealtime())
     // 隐藏中间态资格：仅高德在后台且仍有导航/巡航数据时成立（平时无法主动进入）；
     // 导航应用全屏显示时不出现中间态
-    val navMidEligible = NavMidLogic.eligible(nav, trafficNow, state.fullscreen, state.launcherSettings)
+    val cruisePanel = cruiseOn && CruisePolicy.hasInfo(nav, trafficNow, liveCarSpeed)
+    val navMidEligible = !state.fullscreen && !state.launcherSettings &&
+        (cruisePanel || (nav.active && NavMidLogic.eligible(nav, trafficNow)))
     LaunchedEffect(
         nav.trafficColor, nav.trafficSeconds, nav.trafficUpdatedAt,
         nav.trafficCongestion, nav.trafficRoadUpdatedAt, screenOn
@@ -462,6 +476,7 @@ internal fun DynamicIslandContentBody(
         if (eh != edgeHeightDp) edgeHeightDp = eh
         val et = Prefs.edgeTapAction(ctx)
         if (et != edgeTapAction) edgeTapAction = et
+        cruiseOn = Prefs.cruise(ctx)
         val qn = Prefs.quietNav(ctx)
         if (qn != quietNav) quietNav = qn
         val ne = Prefs.autoEdge(ctx)
@@ -507,6 +522,7 @@ internal fun DynamicIslandContentBody(
     // 导航速览隐藏中间态：具备“高德后台 + 导航/巡航”资格后，先在收起态停留几秒，
     // 再自动进入中间态；手动收起同样回胶囊停顿几秒后重新进入，展开或资格消失时取消计时。
     var midDismissed by remember { mutableStateOf(true) }
+    var cruiseHidden by remember(cruisePanel) { mutableStateOf(false) }
     val sidePick = navPick?.side == true
     val midActive = !sidePick && navMidEligible && !midDismissed && !expanded
     val midActiveNow by rememberUpdatedState(midActive)
@@ -534,9 +550,10 @@ internal fun DynamicIslandContentBody(
     }
     // 收起态停留延迟：资格有效、未展开、未进入极细边且当前不在中间态时开始计时，
     // 到点后自动进入中间态；用户点“收起”、展开或资格消失都会重置/取消这段计时。
-    LaunchedEffect(navMidEligible, midActive, midDismissed, expanded, edgeActive) {
+    LaunchedEffect(navMidEligible, midActive, midDismissed, expanded, edgeActive, cruisePanel, cruiseHidden) {
         if (!navMidEligible || expanded || midActive || edgeActive) return@LaunchedEffect
-        delay(NavMidLogic.MID_AUTO_DELAY_MS)
+        if (cruiseHidden && cruisePanel) return@LaunchedEffect
+        delay(if (cruisePanel) 350L else NavMidLogic.MID_AUTO_DELAY_MS)
         if (navMidEligible && !expanded && !edgeActive) {
             midDismissed = false
         }
@@ -932,7 +949,7 @@ internal fun DynamicIslandContentBody(
     val mediaActive = media.available && media.title.isNotBlank() &&
         (media.isPlaying || media.durationMs > 0L || media.artist.isNotBlank())
     val navActiveNow = NavCollapseLogic.navHasContent(nav, trafficNow)
-    val navShown = navActiveNow && when (navCollapsed) {
+    val navShown = nav.active && navActiveNow && when (navCollapsed) {
         // 仅转向提示：平时让位给媒体/待机，接近路口 600 米内才把导航抬到收起态
         Prefs.NAV_COLLAPSED_TURN -> NavCollapseLogic.nearTurn(nav)
         else -> true
@@ -1164,7 +1181,8 @@ internal fun DynamicIslandContentBody(
     val clockPeriod = PanelPolicy.clockMs(screenOn, media.isPlaying, expanded,
         progress = !voiceShown && navPick == null && !weatherOpen && !historyOpen &&
             (tab == IslandTab.MEDIA || tab == IslandTab.OVERVIEW),
-        lyrics = !midActive && mode == IslandMode.MEDIA && lyricsOn && media.lyricWindow.isNotEmpty())
+        lyrics = ((midActive && cruisePanel) || (!midActive && mode == IslandMode.MEDIA)) &&
+            lyricsOn && media.lyricWindow.isNotEmpty())
     var localClockMs by remember(clockPeriod) { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(clockPeriod) {
         if (clockPeriod == 0L) return@LaunchedEffect
@@ -1288,7 +1306,8 @@ internal fun DynamicIslandContentBody(
     val screenWdp = with(density) { screenWpx.toDp().value }
     val screenHdp = with(density) { screenHpx.toDp().value }
     val expandedPanelW = PanelLayout.expandedWidthDp(screenWdp).dp
-    val midPanelW = PanelLayout.navMidWidthDp(
+    val midPanelW = if (cruisePanel) minOf(if (mediaActive) 600f else 360f, (screenWdp - 30f).coerceAtLeast(300f)).dp
+        else PanelLayout.navMidWidthDp(
         screenWdp = screenWdp,
         laneCount = nav.lanes.size,
         primaryText = NavMidLogic.primaryText(nav, trafficNow),
@@ -1296,7 +1315,8 @@ internal fun DynamicIslandContentBody(
     ).dp
     val navDetailed = navDetail == Prefs.NAV_DETAIL_FULL &&
         NavMidLogic.detailInfo(nav, trafficNow, liveCarSpeed).hasAny
-    val midPanelH = PanelLayout.navMidHeightDp(screenHdp, detailed = navDetailed).dp
+    val midPanelH = if (cruisePanel) 140.dp
+        else PanelLayout.navMidHeightDp(screenHdp, detailed = navDetailed).dp
     val expandedMaxH = PanelLayout.maxExpandedHeightDp(screenHdp)
     val expandedBaseH = PanelLayout.baseExpandedHeightDp(screenHdp).dp
     val voicePanelShown = voiceShown && voice.phase != "idle" && navPick == null
@@ -1594,6 +1614,7 @@ internal fun DynamicIslandContentBody(
     // 从导航速览中间态收起：直接回胶囊，收起态停留几秒后由延迟计时自动再进入中间态；
     // 展开或离开后台导航（高德回前台/导航结束全屏门控生效）会取消计时。
     val collapseMid: () -> Unit = {
+        if (cruisePanel) cruiseHidden = true
         midDismissed = true
         edgeActive = false
         touchSeq++
@@ -1831,6 +1852,8 @@ internal fun DynamicIslandContentBody(
                         voiceLine = if (nav.active && !sidePick) VoicePriority.line(voice) else "",
                         listening = voice.phase == "listening" && voice.micReady,
                         level = voice.level,
+                        cruiseMedia = shownMedia.takeIf { cruisePanel && mediaActive },
+                        cruiseLyrics = lyricsOn,
                         detailed = navDetail == Prefs.NAV_DETAIL_FULL
                     )
                 }

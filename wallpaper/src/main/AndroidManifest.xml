@@ -20,6 +20,9 @@
         <intent>
             <action android:name="android.service.wallpaper.CHANGE_LIVE_WALLPAPER" />
         </intent>
+        <intent>
+            <action android:name="android.service.wallpaper.LIVE_WALLPAPER_CHOOSER" />
+        </intent>
         <package android:name="com.example.carlauncher" />
         <package android:name="com.shanoye.extension.scene" />
         <package android:name="com.shanoye.extension.cloud" />
@@ -75,6 +78,12 @@
                 android:name="android.service.wallpaper"
                 android:resource="@xml/mountain_wallpaper" />
         </service>
+
+        <!-- 无系统选择器时，受同签名权限保护，仅绑定到桌面的背景 Surface。 -->
+        <service
+            android:name=".DesktopWallpaperService"
+            android:exported="true"
+            android:permission="com.example.carlauncher.permission.ECOSYSTEM_IPC" />
 
         <provider
             android:name=".SceneStateProvider"

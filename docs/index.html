@@ -9,9 +9,9 @@
   <title>山野桌面 · Android 车机桌面下载</title>
   <link rel="icon" type="image/png" href="site/app.png">
   <link rel="preload" as="image" href="site/blue-hour.jpg">
-  <link rel="stylesheet" href="site/main.css">
-  <script defer src="site/release.js"></script>
-  <script defer src="site/main.js"></script>
+  <link rel="stylesheet" href="site/main.css?v=763">
+  <script defer src="site/release.js?v=763"></script>
+  <script defer src="site/main.js?v=763"></script>
 </head>
 <body id="home">
 <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -33,7 +33,7 @@
   <header class="bar wrap">
     <a class="brand" href="#home"><svg aria-hidden="true"><use href="#mark"/></svg>山野桌面</a>
     <nav id="nav" aria-label="主导航">
-      <a href="#home" aria-current="location">首页</a><a href="#apps">应用下载</a><a href="#install">安装指南</a><a href="container.html">应用容器</a><a href="help.html">帮助中心</a>
+      <a href="#home" aria-current="location">首页</a><a href="#apps">应用下载</a><a href="#install">安装指南</a><a href="updates.html">更新日志</a><a href="container.html">应用容器</a><a href="help.html">帮助中心</a>
     </nav>
     <div class="repos">
       <a href="https://cnb.cool/shanye-launcher/Shanye-Launcher" target="_blank" rel="noopener"><svg><use href="#cube"/></svg>CNB</a>
@@ -43,7 +43,7 @@
   </header>
   <div class="hero wrap">
     <div class="intro">
-      <div class="version"><span><i></i><b data-tag></b> 正式版</span><button data-open="notes">更新日志</button></div>
+      <div class="version"><span><i></i><b data-tag></b> 正式版</span><a href="updates.html">图文更新日志 ↗</a></div>
       <h1>山野桌面</h1>
       <p class="tagline">为 Android 车机打造的开源桌面</p>
       <div class="actions">
@@ -125,7 +125,7 @@
     <div class="help"><h2>常见问题</h2><a href="help.html">搜索帮助中心 →</a><br><a href="https://github.com/harrydajin/Shanye-Launcher/issues" target="_blank" rel="noopener">反馈问题</a></div>
     <div class="faq-list">
       <details><summary>首页容器打不开，需要下载补丁吗？</summary><p>先到「设置 → 组件 → 应用容器」检查权限。仅当应用能打开、却反复跳回全屏时，再检查兼容补丁。补丁随桌面提供，无需到其他网站找 APK。<a href="container.html">看容器效果与图文排查 →</a></p></details>
-      <details><summary>我的车机可以安装吗？</summary><p>请在车机系统设置中确认 Android 版本为 8.0 或以上，并且允许安装第三方 APK。部分车机限制更换默认桌面。完整壁纸库需要系统动态壁纸服务和 OpenGL ES 3.0。壁纸 0.2.92 起，栖湖可在 ES 2.0 上以兼容模式播放，缺少动态壁纸服务时可配合桌面 0.7.58 显示静态日夜背景。<a href="https://cnb.cool/shanye-launcher/Shanye-Launcher/-/blob/main/docs/车机兼容性.md">查看兼容性对照表</a></p></details>
+      <details><summary>我的车机可以安装吗？</summary><p>请在车机系统设置中确认 Android 版本为 8.0 或以上，并且允许安装第三方 APK。部分车机限制更换默认桌面。完整壁纸库需要 OpenGL ES 3.0。缺少系统动态壁纸选择器时，更新桌面和壁纸后可尝试<a href="updates.html#wallpaper">山野桌面直放</a>。ES 2.0 支持栖湖兼容动态。<a href="https://cnb.cool/shanye-launcher/Shanye-Launcher/-/blob/main/docs/车机兼容性.md">查看兼容性对照表</a></p></details>
       <details><summary>没有 Root，哪些功能会受限？</summary><p>应用分类、卡片布局、全屏打开应用和常用导航入口都能用。强制结束后台应用、添加系统小部件等需要 Root。应用容器和分屏还取决于车机系统。<button data-open="rights">查看权限说明</button></p></details>
       <details><summary>安装后需要登录账号或配置服务器吗？</summary><p>桌面布局、应用管理和本地语音等基础功能无需账号，也可离线使用。要使用在线 AI 等服务，可在「云端服务」中配置地址，是否需要登录由所接入的服务器决定。</p></details>
       <details><summary>语音应该下载哪个版本？</summary><p>不清楚车机架构时选通用版，合集已包含它。首次安装选完整包。语音 1.0.77 起，Vosk 备用模型可在「语音方案」单独下载。只安装一个语音包，预留约 600 MB 空间，授予麦克风权限，看到「待命就绪」后说「你好小野」。<button data-open="more">查看各架构版本</button></p></details>
@@ -141,7 +141,7 @@
   <a href="help.html#start">兼容性与权限</a>
   <a href="help.html#feedback">反馈指南</a>
   <a href="https://github.com/harrydajin/Shanye-Launcher/blob/main/LICENSE">源代码许可</a>
-  <button data-open="notes">更新日志</button>
+  <a href="updates.html">图文更新日志 ↗</a>
 </div></footer>
 <dialog id="rights" aria-labelledby="rights-title">
   <button class="close" aria-label="关闭"><svg><use href="#close"/></svg></button>
@@ -154,12 +154,6 @@
   <p>强制结束后台应用、添加 Android 系统小部件、停用预装应用，以及读取百度地图汽车版的红绿灯数据。</p>
   <p>高德原生多路线预览还要求车机版 9.5.0.600013 在前台。没有 Root 时可以核对目的地，配置地理服务后可查看在线路线示意。</p>
   <a href="https://cnb.cool/shanye-launcher/Shanye-Launcher/-/blob/main/docs/车机兼容性.md" target="_blank" rel="noopener">查看完整兼容性对照表</a>
-</dialog>
-<dialog id="notes" aria-labelledby="notes-title">
-  <button class="close" aria-label="关闭"><svg><use href="#close"/></svg></button>
-  <h2 id="notes-title">更新日志 <span data-tag></span></h2>
-  <ul></ul>
-  <a href="https://cnb.cool/shanye-launcher/Shanye-Launcher/-/releases">查看完整发布记录</a>
 </dialog>
 <dialog id="viewer" aria-label="车机实测截图大图">
   <button class="close" aria-label="关闭"><svg><use href="#close"/></svg></button>

@@ -278,6 +278,7 @@ fun WallpaperManagerDialog(onClose: () -> Unit) {
 }
 
 private fun slotLabel(ctx: Context, night: Boolean, version: Int): String {
+    if (Wallpaper.isDesktopLive(ctx)) return "山野壁纸 · 桌面直放"
     if (Wallpaper.isSystemLive(ctx)) return "系统动态壁纸"
     if (Wallpaper.lakeStill(ctx)) return "山野 · 栖湖 · 静态日夜"
     val dyn = Wallpaper.dynamicPath(ctx, night)

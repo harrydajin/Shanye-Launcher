@@ -130,8 +130,9 @@ object RelayIat {
         cancelled = false
         lastCancelled = false
         clearError()
-        Thread({ run(ctx, onPartial, onLevel, openTimeoutMs, onReady, input, onDone) }, "relay-iat")
-            .apply { isDaemon = true }.start()
+        com.shanoye.voice.ListenService.handoff.launch("relay-iat") {
+            run(ctx, onPartial, onLevel, openTimeoutMs, onReady, input, onDone)
+        }
     }
 
     fun cancel() {
@@ -153,7 +154,7 @@ object RelayIat {
         val lock = Object()
         val finished = AtomicBoolean(false)
         var finalText = ""
-        var sawPartial = false
+        val sawPartial = AtomicBoolean(false)
         var error: String? = null
         // 整轮都没过开口门限、也没收到任何识别文字 = 用户没说话，不是没听清。
         // 注意：车机麦克风增益偏低时峰峰值可能长期低于本地门限，但云端已经识别出文字，
@@ -198,7 +199,7 @@ object RelayIat {
                                 val partial = obj.optString("text")
                                 endpoint.update(partial, android.os.SystemClock.elapsedRealtime())
                                 if (partial.isNotBlank()) {
-                                    sawPartial = true
+                                    sawPartial.set(true)
                                     spoken.set(true)
                                 }
                                 onPartial(partial)
@@ -206,7 +207,7 @@ object RelayIat {
                             "f" -> {
                                 finalText = obj.optString("text")
                                 if (finalText.isNotBlank()) spoken.set(true)
-                                else if (sawPartial) {
+                                else if (sawPartial.get()) {
                                     // 临时字幕不能直接触发指令，交给离线引擎重新听完整录音。
                                     input.sealAtCursor()
                                     error = setError("empty_result", "云端没有返回最终文字")
@@ -296,6 +297,7 @@ object RelayIat {
                     lastVoice = now
                     spoken.set(true)
                 }
+                if (com.shanoye.voice.ListenPolicy.noWordsTimeout(now, openTimeoutMs, spoken.get(), sawPartial.get())) break
                 val silenceLimit = if (spoken.get()) TAIL_SILENCE_MS else openTimeoutMs
                 if (now - lastVoice > silenceLimit) break
                 if (spoken.get() && endpoint.canFinish(now - lastVoice, android.os.SystemClock.elapsedRealtime())) {

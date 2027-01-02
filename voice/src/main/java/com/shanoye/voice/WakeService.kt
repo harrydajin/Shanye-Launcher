@@ -44,6 +44,7 @@ class WakeService : Service() {
     /** 服务还活着才允许会话结束后重挂 KWS，避免灭屏后把麦克风又拉起来 */
     @Volatile
     private var alive = true
+    private val serviceToken = android.os.Binder()
 
     /** 当前唤醒引擎状态：桌面状态卡、通知栏、语音设置页都从这里取 */
     @Volatile
@@ -168,15 +169,13 @@ class WakeService : Service() {
     }
 
     // Keep the recorder alive during reconnects, but never announce a non-listening channel.
-    private val checkDetector = Runnable {
-        if (alive && !bargeInActive && !Dialog.isActive() && !VoiceEngine.isListening() &&
-            !com.shanoye.voice.net.RelayIat.isBusy()) startWake()
-    }
+    private val checkDetector = Runnable { if (alive) startWake() }
     private fun reportDetector() {
         mainHandler.removeCallbacks(checkDetector)
         if (SherpaWake.ready()) markReady()
         else setUi(WakePhase.STARTING, WakeProvider.status())
-        if (!SherpaWake.fallbackReady()) mainHandler.postDelayed(checkDetector, if (SherpaWake.ready()) 3000L else 500L)
+        // Recorder can be closed by another audio client, even with a loaded local model.
+        mainHandler.postDelayed(checkDetector, if (SherpaWake.ready()) 3000L else 500L)
     }
 
     private fun markReady(engine: WakeEngine = WakeEngine.SHERPA, detail: String = "") {
@@ -224,12 +223,16 @@ class WakeService : Service() {
         return START_NOT_STICKY
     }
 
+    private fun inputInUse() = Dialog.isActive() || bargeInActive || ListenService.handoff.busy ||
+        VoiceEngine.isListening() || com.shanoye.voice.net.RelayIat.isBusy()
+
     private fun startWake() {
+        if (!alive) return
         val word = currentWord()
-        // 正在正式收音 / 连续对话中：先占着麦把这一轮走完，会话结束的回调会再挂回唤醒
-        if (Dialog.isActive() || VoiceEngine.isListening() ||
-            com.shanoye.voice.net.RelayIat.isBusy() || bargeInActive
-        ) {
+        // Dialog、插话和正式收音各自在最后释放时通知。取消广播到达时可能仍在释放录音设备。
+        if (inputInUse()) {
+            if (!Dialog.isActive() && !bargeInActive && ListenService.handoff.busy)
+                setUi(WakePhase.STARTING, "正在恢复唤醒监听")
             Log.i(TAG, "收音/会话/播报插话监听进行中，暂缓挂唤醒监听")
             return
         }
@@ -263,10 +266,8 @@ class WakeService : Service() {
         if (!alive || gen != startGeneration || !waitWakeAckPreload(gen)) return
         VoiceEngine.stopWake()
         waitWakeReleased(200L)
-        if (!alive || gen != startGeneration || Dialog.isActive() || VoiceEngine.isListening() ||
-            com.shanoye.voice.net.RelayIat.isBusy() || bargeInActive
-        ) return
-        val ok = runCatching { SherpaWake.start(this, word) { onSherpaHit() } }
+        if (!alive || gen != startGeneration || inputInUse()) return
+        val ok = runCatching { SherpaWake.start(this, word) { onSherpaHit(gen) } }
             .onFailure { Log.w(TAG, "启动本地唤醒失败", it) }.getOrDefault(false)
         if (!alive || gen != startGeneration) {
             if (ok) SherpaWake.stop()
@@ -277,12 +278,12 @@ class WakeService : Service() {
             scheduleWakeRetry(16_000L)
         }
     }
-    private fun onSherpaHit() {
-        if (!alive) return
+    private fun onSherpaHit(gen: Int) {
+        if (!alive || gen != startGeneration) return
         runCatching { SherpaWake.stop() }
-        Handler(Looper.getMainLooper()).post {
-            if (!alive) return@post
-            onHit()
+        mainHandler.post {
+            if (!alive || gen != startGeneration || inputInUse()) return@post
+            onHit(gen)
         }
     }
 
@@ -426,12 +427,12 @@ class WakeService : Service() {
         }
     }
 
-    private fun onHit() {
+    private fun onHit(gen: Int) {
         val t0 = SystemClock.elapsedRealtime()
         val wakeUiSent = AtomicBoolean(false)
         val playbackStarted = AtomicBoolean(false)
         fun sendWakeUiOnce(source: String) {
-            if (wakeUiSent.compareAndSet(false, true)) {
+            if (alive && gen == startGeneration && wakeUiSent.compareAndSet(false, true)) {
                 Log.i(TAG, "唤醒面板触发来源=$source +${SystemClock.elapsedRealtime() - t0}ms")
                 VoiceBridge.sendWake(this@WakeService)
             }
@@ -467,8 +468,8 @@ class WakeService : Service() {
                     // 播报缺失/失败时也要展开面板，正常播放路径已由 onStart 抢先发送。
                     sendWakeUiOnce("播报结束或失败兜底")
                     Log.i(TAG, "应答播放结束 +${SystemClock.elapsedRealtime() - t0}ms")
-                    if (alive) {
-                        runCatching { wakeExecutor.execute { openMicAfterWake(t0) } }
+                    if (alive && gen == startGeneration) {
+                        runCatching { wakeExecutor.execute { openMicAfterWake(t0, gen) } }
                             .onFailure { Log.w(TAG, "排入开麦任务失败", it) }
                     }
                 }
@@ -498,8 +499,8 @@ class WakeService : Service() {
     }
 
     /** 应答播完后再停旧引擎、开麦克风，避免输入通道切换打断正在播的应答声 */
-    private fun openMicAfterWake(t0: Long) {
-        if (!alive || !Dialog.isActive()) {
+    private fun openMicAfterWake(t0: Long, gen: Int) {
+        if (!alive || gen != startGeneration || !Dialog.isActive()) {
             Log.i(TAG, "会话已取消，不再开麦")
             return
         }
@@ -508,11 +509,13 @@ class WakeService : Service() {
         Log.i(TAG, "释放唤醒引擎完成 +${SystemClock.elapsedRealtime() - t0}ms")
         // 应答已经播完，只留一点尾巴避开残余回声；开麦本身还有十几毫秒耗时
         val remainingMute = WAKE_TAIL_MUTE_MS
+        if (!alive || gen != startGeneration || !Dialog.isActive()) return
         Log.i(TAG, "开麦 +${SystemClock.elapsedRealtime() - t0}ms remainingMute=${remainingMute}ms")
         runCatching {
             startForegroundService(
                 Intent(VoiceBridge.ACTION_LISTEN)
                     .setPackage(packageName)
+                    .putExtra(EXTRA_WAKE_GENERATION, gen)
                     .putExtra(VoiceBridge.EXTRA_MUTE_MS, remainingMute)
             )
         }.onFailure { Log.w(TAG, "拉起收音服务失败", it) }
@@ -573,7 +576,11 @@ class WakeService : Service() {
         alive = false
         ui = WakeUi(WakePhase.STOPPED, "")
         mainHandler.removeCallbacks(wakeRetryTask)
-        if (instance === this) instance = null
+        if (instance === this) {
+            instance = null
+            // 进程仍可能保留设置页，正常停止也必须撤下桌面的麦克风。
+            PluginReport.report(this, "未启动", "语音服务已停止", force = true)
+        }
         runCatching { unregisterReceiver(stopRx) }
         stopEngines()
         SherpaWake.release()
@@ -586,6 +593,14 @@ class WakeService : Service() {
     companion object {
         private const val TAG = "WakeService"
         const val ACTION_RETRY = "com.shanoye.voice.RETRY_WAKE"
+        private const val EXTRA_WAKE_GENERATION = "wake_generation"
+
+        internal fun acceptsWakeRequest(intent: Intent): Boolean {
+            if (!intent.hasExtra(EXTRA_WAKE_GENERATION)) return true
+            val service = instance ?: return false
+            return service.alive && Dialog.isActive() &&
+                service.startGeneration == intent.getIntExtra(EXTRA_WAKE_GENERATION, -1)
+        }
 
         /** assets/tts 下的唤醒应答片段（"嗯，我在呢"） */
         private const val KEY_WAKE = "wake"
@@ -621,6 +636,7 @@ class WakeService : Service() {
 
         /** 常驻唤醒服务当前是否还活着：语音设置页据此判断改词后要不要立刻重载 */
         fun isAlive(): Boolean = instance != null
+        internal fun token(): IBinder? = instance?.serviceToken
 
         fun currentUi(): WakeUi = instance?.ui ?: WakeUi(WakePhase.STOPPED, "")
 
@@ -650,10 +666,12 @@ class WakeService : Service() {
         /** 一次收音/会话结束后，唤醒服务还活着就重新挂回监听 */
         fun resumeAfterListen() {
             val svc = instance ?: return
-            if (!svc.alive) return
-            val pm = svc.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
-            if (pm?.isInteractive == false) return
-            svc.startWake()
+            svc.mainHandler.post {
+                if (instance !== svc || !svc.alive || svc.inputInUse()) return@post
+                if (svc.getSystemService(android.os.PowerManager::class.java)?.isInteractive == false) return@post
+                Log.i(TAG, "收音已释放，恢复唤醒监听")
+                svc.startWake()
+            }
         }
     }
 }

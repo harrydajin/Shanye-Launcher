@@ -634,7 +634,7 @@ class IslandLogicTest {
         )
         assertTrue(NavMidLogic.eligible(cruise, now))
         assertEquals("巡航中", NavMidLogic.modeLabel(cruise, now))
-        assertEquals("沿 迎宾街 巡航", NavMidLogic.primaryText(cruise, now))
+        assertEquals("前方 2 条车道", NavMidLogic.primaryText(cruise, now))
         assertEquals("", NavMidLogic.currentRoadText(cruise))
         val detail = NavMidLogic.detailInfo(cruise, now)
         assertEquals(42, detail.speedKph)

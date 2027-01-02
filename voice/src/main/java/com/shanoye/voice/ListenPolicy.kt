@@ -6,6 +6,13 @@ internal object ListenPolicy {
         continuation -> 3000L
         else -> 9000L
     }
+    // 持续的路噪或背景播报可能一直越过音量门限。多留一点出字时间，再请求最终结果。
+    fun noWordsTimeout(audioMs: Long, openMs: Long, heard: Boolean, hasWords: Boolean) =
+        !hasWords && audioMs >= openMs + (if (heard) 1800L else 0L)
+
+    fun quietExit(noSpeech: Boolean, continuation: Boolean, choosing: Boolean) =
+        noSpeech || continuation || choosing
+
     const val FINAL_WAIT_MS = 2200L
     fun silent(heard: Boolean, partial: String, text: String) =
         !heard && partial.isBlank() && text.isBlank()

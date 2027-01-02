@@ -170,6 +170,8 @@ data class IslandNav(
     val trafficSegments: List<IslandTrafficSegment> = emptyList(),
     val ending: Boolean = false,
     /** Wall time of the actual navigation measurement, absent from older launchers. */
+    val lanesUntil: Long = 0L,
+    val countUntil: Long = 0L,
     val measurementAt: Long = 0L,
     val quietLyricsSince: Long = 0L
 )
@@ -514,6 +516,8 @@ object IslandJson {
                 nav = IslandNav(
                     active = n.optBoolean("active", false),
                     ending = n.optBoolean("ending", false),
+                    lanesUntil = n.optLong("lanesUntil", 0L),
+                    countUntil = n.optLong("countUntil", 0L),
                     measurementAt = n.optLong("measurementAt", 0L),
                     quietLyricsSince = n.optLong("quietLyricsSince", 0L),
                     cruising = n.optBoolean("cruising", false),

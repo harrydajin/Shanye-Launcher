@@ -292,14 +292,14 @@ internal fun ExpandedIsland(
             val expandedTrafficNow = System.currentTimeMillis()
             val expandedTraffic = TrafficUiLogic.primaryText(nav, expandedTrafficNow)
             val hasTraffic = TrafficUiLogic.isActive(nav, expandedTrafficNow)
-            if (((nav.active || nav.cruising) && (nav.turnRoad.isNotBlank() || nav.road.isNotBlank() || nav.remaining.isNotBlank())) ||
-                (!nav.active && !nav.cruising && hasTraffic)
+            if ((nav.active && (nav.turnRoad.isNotBlank() || nav.road.isNotBlank() || nav.remaining.isNotBlank())) ||
+                (!nav.active && (hasTraffic || CruisePolicy.summary(nav, expandedTrafficNow).isNotBlank()))
             ) {
                 val navLabel = when {
                     nav.turnRoad.isNotBlank() -> NavMidLogic.navTurnText(nav)
-                    nav.road.isNotBlank() -> if (nav.cruising) "沿 ${nav.road} 巡航" else "沿 ${nav.road}"
+                    nav.active && nav.road.isNotBlank() -> "沿 ${nav.road}"
                     nav.active -> "导航中"
-                    nav.cruising -> "巡航中"
+                    nav.cruising -> CruisePolicy.summary(nav, expandedTrafficNow)
                     else -> expandedTraffic
                 }
                 val navIconDesc = if (nav.active) turnActionLabel(nav.turnIcon).ifBlank { "打开导航" } else "打开导航"

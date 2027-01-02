@@ -31,6 +31,7 @@ internal object NavChoiceRules {
             val min = places.minOf { it.distance }
             return pick(places.indices.singleOrNull { places[it].distance == min } ?: -1)
         }
+        if (Words.endsDialog(input)) return Choice(Action.CANCEL)
         if (input in Words.cancel || input in setOf("取消选点", "关闭预览", "取消预览", "取消路线预览", "退出选点") || NavCommands.stop(input)) return Choice(Action.CANCEL)
         if (com.example.carlauncher.voice.VoiceIntentRules.explicitHome(input)) return Choice(Action.REPLACE)
         if (com.example.carlauncher.voice.VoiceShortcuts.action(input) in setOf("show_apps", "open_music"))

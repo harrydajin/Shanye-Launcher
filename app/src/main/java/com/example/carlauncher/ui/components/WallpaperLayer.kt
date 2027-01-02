@@ -67,6 +67,7 @@ fun WallpaperLayer(modifier: Modifier = Modifier) {
     // 系统动态壁纸模式：背后由系统 WallpaperService 渲染（如 Wallpaper Engine），
     // 这一层不再画任何自带背景，只留透明区域 + 很淡的压暗遮罩。
     val live = remember(version) { Wallpaper.isSystemLive(ctx) }
+    val direct = remember(version) { Wallpaper.isDesktopLive(ctx) }
     val lakeStill = remember(version) { Wallpaper.lakeStill(ctx) }
     val ownWall = remember(version) { com.example.carlauncher.data.SystemLiveWallpaper.isOwnActive(ctx) }
     val nightShown = LocalNightFade.current >= 0.5f
@@ -163,6 +164,15 @@ fun WallpaperLayer(modifier: Modifier = Modifier) {
 
     Box(modifier.fillMaxSize()) {
         if (live) {
+            if (direct) {
+                // 桌面窗口保持不透明。首帧尚未送达、壁纸升级或进程退出时保留本地背景。
+                val cover = if (nightShown) themeNight ?: builtinNight else themeDay ?: builtinDay
+                if (cover != null) Image(
+                    bitmap = cover, contentDescription = null, contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                DesktopWallpaperView(Modifier.fillMaxSize())
+            }
             val glass = LocalTheme.current.shapes.glassCard
             if (ownWall && glass) {
                 // 自研动态壁纸：从壁纸服务取低分辨率镜像帧，模糊后发布给磨砂卡片。
@@ -455,7 +465,7 @@ fun WallpaperLayer(modifier: Modifier = Modifier) {
                     .drawBehind {
                         val a = if (ownWall) 0.03f else 0.10f + 0.08f * dark.value
                         // Android 8 透明窗口局部重绘可能保留上一次的遮罩，直接写入目标透明度。
-                        if (android.os.Build.VERSION.SDK_INT <= 27) {
+                        if (!direct && android.os.Build.VERSION.SDK_INT <= 27) {
                             drawRect(Color.Black, alpha = a, blendMode = androidx.compose.ui.graphics.BlendMode.Src)
                         } else if (a > 0f) drawRect(Color.Black, alpha = a)
                     }

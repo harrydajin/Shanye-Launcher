@@ -35,7 +35,7 @@
     <!-- 语音报地名时桌面多半在后台（用户看着高德），要拿一次坐标做本地优先
          排序；Android 10 起没有这条就只拿到空。拿不到还有上次的缓存兜着。 -->
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
-    <!-- 全局分屏球：挂在整个系统之上，任何应用全屏时都能点开分屏 -->
+    <!-- 全局分屏手势与悬浮操作条 -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- 标准容器无 Root 路径所需：在部分 ROM 上本应用可能被授予平台级权限。
          普通未授权设备上系统仍会拒绝，不会因此获得额外能力；声明出来只是让
@@ -52,6 +52,12 @@
 
     <!-- Android 11+ 包可见性：按包名拉起/探测各家的地图，缺一行那家就"看不见" -->
     <queries>
+        <!-- The optional container patch has no launcher icon. -->
+        <package android:name="com.carlauncher.panehook" />
+        <package android:name="org.lsposed.manager" />
+        <package android:name="com.topjohnwu.magisk" />
+        <package android:name="com.topjohnwu.magisk.debug" />
+        <package android:name="io.github.huskydg.magisk" />
         <package android:name="com.shanoye.extension.cloud" />
         <package android:name="com.shanoye.extension.voice" />
         <package android:name="com.shanoye.migration" />
@@ -145,6 +151,33 @@
         android:usesCleartextTraffic="false"
         android:theme="@style/Theme.CarLauncher">
 
+        <service android:name=".window.SystemSplitService"
+            android:exported="true" android:label="@string/split_service_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/split_service" />
+        </service>
+        <activity android:name=".window.SplitChooserActivity"
+            android:exported="false" android:excludeFromRecents="true"
+            android:resizeableActivity="true" android:taskAffinity="${applicationId}.splitchooser"
+            android:launchMode="singleTask"
+            android:configChanges="screenSize|screenLayout|smallestScreenSize|orientation|density|uiMode"
+            android:theme="@style/Theme.SplitChooser" />
+        <activity android:name=".window.WindowSeedActivity"
+            android:exported="false" android:excludeFromRecents="true"
+            android:resizeableActivity="true" android:taskAffinity="${applicationId}.windowseed"
+            android:configChanges="screenSize|screenLayout|smallestScreenSize|orientation|density|uiMode"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <activity android:name=".window.MusicPipActivity"
+            android:exported="false" android:excludeFromRecents="true"
+            android:launchMode="singleTask" android:taskAffinity="${applicationId}.musicpip"
+            android:resizeableActivity="true" android:supportsPictureInPicture="true"
+            android:configChanges="screenSize|screenLayout|smallestScreenSize|orientation|density|uiMode"
+            android:theme="@style/Theme.CarLauncher" />
+        <receiver android:name=".window.PipMediaReceiver" android:exported="false" />
+
         <!-- 更新包从 cacheDir 交给系统安装器（无 root 时的兜底路径） -->
         <provider
             android:name="androidx.core.content.FileProvider"
@@ -186,6 +219,7 @@
             android:permission="com.example.carlauncher.permission.LIVE_WALLPAPER">
             <intent-filter>
                 <action android:name="com.example.carlauncher.action.ENABLE_SYSTEM_LIVE" />
+                <action android:name="com.example.carlauncher.action.DESKTOP_WALLPAPER" />
                 <action android:name="com.example.carlauncher.action.LAKE_BACKGROUND" />
                 <action android:name="com.example.carlauncher.action.DISABLE_SYSTEM_LIVE" />
             </intent-filter>

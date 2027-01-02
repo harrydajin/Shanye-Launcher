@@ -106,8 +106,8 @@ android {
         buildConfigField("int", "MISANS_FONT", if (hasMiSans) "R.font.misans_vf" else "0")
         minSdk = 26          // Android 8.0
         targetSdk = 34
-        versionCode = 517
-        versionName = "0.7.58"
+        versionCode = 522
+        versionName = "0.7.63"
     }
 
     signingConfigs {
@@ -147,6 +147,12 @@ android {
 
     // 桌面与壁纸共用的编译期配置源码（昼夜过渡时长等），两个 APK 编译同一份文件。
     sourceSets {
+        // Optional release-only assets. Normal builds must never pick up a previous local bundle.
+        providers.gradleProperty("desktopRestoreAssets").orNull?.let { path ->
+            val root = file(path)
+            require(root.resolve("desktop-restore/index.txt").isFile()) { "缺少桌面回退清单" }
+            getByName("release").assets.srcDir(root)
+        }
         getByName("main") {
             resources.srcDir(commandSounds)
             assets.srcDir(releaseAssets)

@@ -104,10 +104,11 @@ internal fun Activity.showLakeSettings(
     panel.addView(status)
     panel.addView(detail)
     val gl = LakeSupport.gl(this)
-    val enabled = staticDesktop || (LakeSupport.active(this) && SceneStore.isEnabled(this))
+    val support = LakeSupport.inspect(this)
     val update = object : Runnable {
         override fun run() {
             if (!dialog.isShowing) return
+            val enabled = staticDesktop || support.isPlaying(activity)
             val gpu = LakeGraphics.gpu.ifBlank { "暂未读取" }
             val actual = when {
                 staticDesktop -> LakeMode.STATIC
@@ -134,9 +135,12 @@ internal fun Activity.showLakeSettings(
                 else -> "    ·    " + (if (p.active) "当前 " else "上次 ") +
                     String.format(Locale.ROOT, "%.1f FPS", p.fps)
             }
-            status.text = "实际运行    $mode$rate"
+            status.text = if (support.desktopPlayback && !staticDesktop) "山野桌面直放    $mode$rate"
+                else "实际运行    $mode$rate"
             detail.text = when {
-                cap == LakeMode.STATIC -> "仅可使用山野桌面的静态日夜背景。"
+                cap == LakeMode.STATIC -> support.reason.ifBlank { "当前仅可使用山野桌面的静态日夜背景。" }
+                staticDesktop && support.desktopPlayback ->
+                    "当前使用静态背景。请回到壁纸首页打开「启用动态壁纸」，再按此画质播放。"
                 actual != null && LakeSupport.driverFallback -> "图形驱动无法完成渲染，已自动回退。"
                 actual == LakeMode.COMPAT && LakeSupport.limitedBySpeed -> "持续低于 15 FPS，自动切到兼容动态。"
                 !initial.allowed(cap) -> "已保留「${initial.label}」偏好，当前设备将自动适配。"

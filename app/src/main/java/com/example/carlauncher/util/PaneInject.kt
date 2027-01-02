@@ -2,73 +2,77 @@ package com.example.carlauncher.util
 
 import android.content.Context
 import android.content.Intent
-import android.os.Handler
-import android.os.Looper
-import android.util.Log
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.SystemClock
+import androidx.core.content.FileProvider
 import com.example.carlauncher.data.Prefs
+import com.example.carlauncher.net.ApkVerify
 import java.io.File
 
-/**
- * 容器屏补丁（PaneHook 模块）的安装与状态判定。
- *
- * 模块本体在 assets 里带一份，设置页点一下就能装；装完还得在 LSPosed 里启用并重启
- * zygote 才真正生效 —— 这两步没法替用户做，只能把状态说清楚、把按钮放到手边。
- *
- * 判"真生效"不看 LSPosed 的配置，看模块自己的心跳：它在 system_server 里挂完钩子
- * 会把 pid 写进 [ALIVE]，这里跟 `pidof system_server` 对一下。模块被停用、作用域
- * 没勾、刚更新过模块但没重启，这三种都会让 pid 对不上。
- */
+/** 内置模块只交给系统安装器。装好和实际生效分别检查。 */
 object PaneInject {
-
-    private const val TAG = "PaneInject"
     const val MODULE_PKG = "com.carlauncher.panehook"
+    const val MANAGER = "org.lsposed.manager"
     private const val ALIVE = "/data/system/carlauncher_pane_alive"
     private const val ASSET = "panehook.apk"
-    private const val TMP_APK = "/data/local/tmp/panehook.apk"
+    private const val CERT = "8d0b5ed793a22d93b067f2849ca294325beb83df2a1e1d83722c4e45ce66f7e2"
+    private const val SHA = "c24963ccebd80ca810f4018e97dd4e1776ed66d4afcf7f59b7a86b66fa8504cc"
 
-    const val OFF = 0        // 设置里关着
-    const val NO_MODULE = 1  // 开着，但模块没装
-    const val STALE = 2      // 装了，但没生效（没启用 / 没勾系统框架 / 装了没重启）
-    const val READY = 3      // 真生效
+    const val OFF = 0
+    const val NO_MODULE = 1
+    const val STALE = 2
+    const val READY = 3
+    const val CONFLICT = 4
+    const val DISABLED = 5
 
-    private const val TTL = 15_000L
-    @Volatile private var probeAt = 0L
-    @Volatile private var probedInstalled = false
-    @Volatile private var probedAlive = false
+    @Volatile private var checkedAt = -1L
+    @Volatile private var cached = NO_MODULE
 
-    private val main = Handler(Looper.getMainLooper())
+    fun refresh() { checkedAt = -1L }
 
     fun state(ctx: Context): Int {
-        if (!runCatching { Prefs.isPaneInject(ctx) }.getOrDefault(false)) return OFF
-        probe(ctx)
-        return when {
-            !probedInstalled -> NO_MODULE
-            !probedAlive -> STALE
-            else -> READY
+        if (!Prefs.isPaneInject(ctx) || !RootShell.isKnownRooted() || ContainerProbe.isStandard(ctx)) return OFF
+        val last = checkedAt
+        if (last >= 0 && SystemClock.elapsedRealtime() - last < 15_000) return cached
+        // 同步导航入口不等待后台的模块检查。
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            if (checking.compareAndSet(false, true)) {
+                val app = ctx.applicationContext
+                kotlin.concurrent.thread(isDaemon = true, name = "pane-status") {
+                    try { inspect(app) } finally { checking.set(false) }
+                }
+            }
+            return STALE
         }
+        return inspect(ctx)
     }
 
-    /** 装了模块没有（不看启用状态，那要看心跳） */
-    fun moduleInstalled(ctx: Context): Boolean {
-        probe(ctx)
-        return probedInstalled
-    }
+    private val checking = java.util.concurrent.atomic.AtomicBoolean()
 
-    /** 让下一次 state() 重新探一遍，比如从 LSPosed 界面切回来时 */
-    fun refresh() {
-        probeAt = 0L
-    }
+    @Suppress("DEPRECATION")
+    private fun flags() = PackageManager.GET_SIGNATURES or
+        (if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else 0)
 
-    private fun probe(ctx: Context) {
-        val now = System.currentTimeMillis()
-        if (now - probeAt < TTL) return
-        probeAt = now
-        probedInstalled = runCatching {
-            ctx.packageManager.getPackageInfo(MODULE_PKG, 0)
-            true
-        }.getOrDefault(false)
-        probedAlive = probedInstalled && heartbeatMatches(ctx)
-        Log.i(TAG, "模块在位=$probedInstalled 生效=$probedAlive")
+    @Suppress("DEPRECATION")
+    private fun installed(ctx: Context): Int = try {
+        val pi = ctx.packageManager.getPackageInfo(MODULE_PKG, flags())
+        when {
+            pi.packageName != MODULE_PKG || ApkVerify.currentSigner(pi) != CERT -> CONFLICT
+            pi.applicationInfo?.enabled != true -> DISABLED
+            else -> STALE
+        }
+    } catch (_: PackageManager.NameNotFoundException) { NO_MODULE }
+      catch (_: Exception) { CONFLICT }
+
+    /** 在后台读取。用户未授权时只看包记录，不调用 su。 */
+    fun inspect(ctx: Context): Int {
+        val module = installed(ctx)
+        val result = if (module == STALE && Prefs.isPaneInject(ctx) && RootShell.isKnownRooted() &&
+            !ContainerProbe.isStandard(ctx) && heartbeatMatches(ctx)) READY else module
+        cached = result
+        checkedAt = SystemClock.elapsedRealtime()
+        return result
     }
 
     private fun heartbeatMatches(ctx: Context): Boolean = runCatching {
@@ -85,70 +89,27 @@ object PaneInject {
         aliveAt >= moduleAt
     }.getOrDefault(false)
 
-    /** 把 assets 里的模块装上去。root 装包，回调在主线程。 */
-    fun install(ctx: Context, onDone: (Boolean, String) -> Unit) {
-        Thread {
-            val dest = File(ctx.filesDir, ASSET)
-            val bytes = runCatching { ctx.assets.open(ASSET).use { it.readBytes() } }.getOrNull()
-            if (bytes == null) {
-                post(onDone, false, "安装包没打进 APK")
-                return@Thread
-            }
-            runCatching {
-                if (!dest.exists() || dest.length() != bytes.size.toLong()) dest.writeBytes(bytes)
-            }
-            val r = RootShell.exec(
-                "cp '${dest.absolutePath}' $TMP_APK && chmod 644 $TMP_APK && " +
-                    "pm install -r -d $TMP_APK",
-                120
-            ).orEmpty()
-            val ok = r.contains("Success")
-            if (ok) {
-                // 装补丁的人一定是想要容器：顺手把"应用容器"打开，省掉一步
-                runCatching { Prefs.setContainerMode(ctx, true) }
-                // 刚装的模块还没被 system_server 加载，旧的心跳文件是上一个版本的残影，
-                // 不清掉会被误判成"已生效"（卸载/重装都不换 system_server 的 pid）
-                RootShell.exec("rm -f $ALIVE", 4)
-            }
-            refresh()
-            Log.i(TAG, "装模块：${r.trim().takeLast(160)}")
-            post(
-                onDone, ok,
-                if (ok) "补丁模块已装好，下一步在 LSPosed 里启用"
-                else r.trim().takeLast(120).ifBlank { "装包失败" }
-            )
-        }.apply { isDaemon = true; name = "pane-install" }.start()
+    @Suppress("DEPRECATION")
+    internal fun installer(ctx: Context): Intent {
+        check(Build.VERSION.SDK_INT >= ContainerSetup.PATCH_MIN_SDK) { "补丁需要 Android 10 或更高版本" }
+        check(installed(ctx) == NO_MODULE) { "安装状态已变化，请重新检查" }
+        val bytes = ctx.assets.open(ASSET).use { it.readBytes() }
+        check(ApkVerify.sha256(bytes) == SHA) { "补丁文件不完整，请更新山野桌面" }
+        val file = File(ctx.cacheDir, ASSET)
+        file.writeBytes(bytes)
+        val meta = ctx.packageManager.getPackageArchiveInfo(file.path, flags())
+        check(meta != null && meta.packageName == MODULE_PKG && meta.versionCode == 1 &&
+            ApkVerify.currentSigner(meta) == CERT && meta.applicationInfo?.minSdkVersion == ContainerSetup.PATCH_MIN_SDK
+        ) { "内置补丁验证失败，请重新安装官方桌面包" }
+        val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", file)
+        return Intent(Intent.ACTION_INSTALL_PACKAGE).setDataAndType(uri, "application/vnd.android.package-archive")
+            .putExtra(Intent.EXTRA_RETURN_RESULT, true)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
 
-    /** 拉起 LSPosed 管理器：模块的启用开关在那儿 */
-    fun openLsposed(ctx: Context): Boolean = runCatching {
-        val i = Intent(Intent.ACTION_MAIN).apply {
-            setClassName("org.lsposed.manager", "org.lsposed.manager.ui.activity.MainActivity")
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        if (ctx.packageManager.resolveActivity(i, 0) == null) return@runCatching false
-        ctx.startActivity(i)
-        true
-    }.getOrDefault(false)
-
-    /**
-     * 重启 zygote 让模块挂上。
-     *
-     * 这条命令会连我们自己一起杀掉，所以另外甩一个游离的 shell 去等一会儿再把桌面
-     * 拉回前台：`setsid` 让它脱离本进程，被 init 收养后不会被一起清掉。
-     */
-    fun restartZygote() {
-        Thread {
-            RootShell.exec(
-                "setsid sh -c 'sleep 80; am start -a android.intent.action.MAIN " +
-                    "-c android.intent.category.HOME' >/dev/null 2>&1 &",
-                10
-            )
-            RootShell.exec("setprop ctl.restart zygote", 10)
-        }.apply { isDaemon = true; name = "pane-zygote" }.start()
-    }
-
-    private fun post(cb: (Boolean, String) -> Unit, ok: Boolean, msg: String) {
-        main.post { runCatching { cb(ok, msg) } }
+    fun openLsposed(ctx: Context): Boolean {
+        val intent = runCatching { ctx.packageManager.getLaunchIntentForPackage(MANAGER) }.getOrNull()
+            ?: Intent(Intent.ACTION_MAIN).setClassName(MANAGER, "$MANAGER.ui.activity.MainActivity")
+        return runCatching { ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
     }
 }

@@ -62,7 +62,7 @@ fun RootEnhancementNoticeDialog(
                 Spacer(Modifier.height(12.dp))
                 NoticeLine("标准模式：应用全屏打开，导航卡片的搜索、回家、加油站等入口直接通过普通方式工作。")
                 Spacer(Modifier.height(8.dp))
-                NoticeLine("需要 Root 的可选增强：应用容器、系统小部件、停用预装应用、底栏关屏/返回注入等；系统确需 Root 时功能入口会说明并引导授权。")
+                NoticeLine("系统小部件和停用预装应用等增强功能需要 Root。应用容器可在「设置 → 组件 → 应用容器」先检测，再按需授权。")
                 Spacer(Modifier.height(8.dp))
                 NoticeLine("你可以现在主动申请：点「获取 Root 权限」；若系统直接弹出授权框就选「允许」，若没有弹框会引导打开 Magisk → 超级用户勾选本应用，返回后自动复检。不授权也不影响桌面其它功能。")
                 Spacer(Modifier.height(18.dp))

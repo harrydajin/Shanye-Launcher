@@ -142,6 +142,7 @@ fun AppGridPanel(
         }
     }
     var menuApp by remember { mutableStateOf<AppInfo?>(null) }
+    var smallWindow by remember { mutableStateOf<AppInfo?>(null) }
     val panelPrefs = remember(ctx) { ctx.getSharedPreferences("app_drawer_ui", 0) }
     var query by remember { mutableStateOf("") }
     var showHidden by remember { mutableStateOf(false) }
@@ -383,10 +384,12 @@ fun AppGridPanel(
             assigning = null
         }
     }
+    smallWindow?.let { app -> SmallWindowDialog(app) { smallWindow = null } }
     menuApp?.let { app ->
         AppMenuDialog(
             app = app,
             canManage = header,
+            onWindow = { menuApp = null; smallWindow = app },
             changeFolder = { menuApp = null; assigning = app },
             pinned = app.packageName in pinned,
             hidden = app.packageName in hidden,
@@ -793,6 +796,7 @@ internal fun DrawerIconSlider(
 @Composable
 private fun AppMenuDialog(
     app: AppInfo,
+    onWindow: () -> Unit,
     canManage: Boolean, pinned: Boolean, hidden: Boolean, changeFolder: () -> Unit,
     togglePin: () -> Unit, toggleHide: () -> Unit,
     onAppInfo: () -> Unit,
@@ -814,6 +818,7 @@ private fun AppMenuDialog(
             Spacer(Modifier.height(4.dp))
             Text(app.packageName, color = t.textTertiary, fontSize = 12.sp, maxLines = 1)
             Spacer(Modifier.height(16.dp))
+            if (!hidden) MenuRow("小窗打开", t.accent, onWindow)
             if (canManage) {
                 if (!hidden) MenuRow("调整分类", t.textPrimary, changeFolder)
                 if (!hidden) MenuRow(if (pinned) "取消置顶" else "置顶应用", t.textPrimary, togglePin)

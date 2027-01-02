@@ -14,6 +14,26 @@ import java.security.MessageDigest
  * 保证"这个包装回去还是同一个开发者的应用、不会被系统当不同签名的包拒装或误装"。
  */
 object ApkVerify {
+    /** Only a bundled, same-code recovery build can take this path. Network updates stay strictly increasing. */
+    internal fun verifyRestore(ctx: Context, file: File, version: String): String? {
+        val pm = ctx.packageManager
+        val target = archiveInfo(pm, file.absolutePath) ?: return "无法解析回退包"
+        val local = installedInfo(pm, ctx.packageName) ?: return "无法核实本机版本"
+        if (target.packageName != ctx.packageName || target.versionName != version ||
+            versionCodeOf(target) != versionCodeOf(local) || versionCodeOf(local) <= 0 ||
+            !CommunityReleases.newer(local.versionName.orEmpty(), version))
+            return "回退包与当前桌面不匹配"
+        val localSigner = currentSigner(local)
+        if (localSigner == null || localSigner != currentSigner(target)) return "回退包签名不匹配"
+        return null
+    }
+
+    @Suppress("DEPRECATION")
+    internal fun currentSigner(info: PackageInfo): String? {
+        val current = if (Build.VERSION.SDK_INT >= 28) info.signingInfo?.apkContentsSigners else null
+        if (Build.VERSION.SDK_INT >= 28 && info.signingInfo?.hasMultipleSigners() == true) return null
+        return (current?.takeIf { it.isNotEmpty() } ?: info.signatures)?.singleOrNull()?.let { sha256(it.toByteArray()) }
+    }
 
     /**
      * 校验下载好的更新包。
@@ -103,7 +123,8 @@ object ApkVerify {
     private fun installedInfo(pm: PackageManager, pkg: String): PackageInfo? =
         runCatching {
             if (Build.VERSION.SDK_INT >= 28) {
-                pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES)
+                @Suppress("DEPRECATION")
+                pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES)
             } else {
                 @Suppress("DEPRECATION")
                 pm.getPackageInfo(pkg, PackageManager.GET_SIGNATURES)

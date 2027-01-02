@@ -83,6 +83,8 @@ object PluginReport {
     fun standby(ctx: Context, wakeWord: String) {
         val ui = WakeService.currentUi()
         when (ui.phase) {
+            WakeService.WakePhase.STOPPED ->
+                report(ctx, "未启动", "语音服务已停止", null, force = true)
             WakeService.WakePhase.AUTH_FAILED ->
                 report(ctx, "唤醒暂不可用", ui.detail.ifBlank { "请检查麦克风权限和唤醒词" }, null, force = true)
             WakeService.WakePhase.STARTING ->
@@ -166,8 +168,12 @@ object PluginReport {
         runCatching {
             val i = Intent(ACTION).setPackage(LAUNCHER_PKG)
             extras.forEach { (k, v) -> i.putExtra(k, v) }
-            // 只确认当前服务已创建。插件进程存在或缓存的“待命”不能代表服务已启动。
-            i.putExtra("wake_service_alive", WakeService.isAlive())
+            // 仅传递生命周期标记，桌面可监听进程死亡，无需查询其他应用的进程表。
+            val token = WakeService.token()
+            i.putExtra("wake_service_alive", token != null)
+            if (token != null) i.putExtras(android.os.Bundle().apply {
+                putBinder("wake_service_token", token)
+            })
             ctx.sendBroadcast(i)
         }.onFailure { Log.w(TAG, "插件广播失败", it) }
     }

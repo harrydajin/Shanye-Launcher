@@ -128,13 +128,14 @@ class VoiceActivity : Activity() {
     private val uiHandler = Handler(Looper.getMainLooper())
     private val statusTicker = object : Runnable {
         override fun run() {
-            if (currentPage == pageStatus || currentPage == pageEngine) refresh()
+            if (currentPage == pageStatus || currentPage == pageEngine || currentPage == pageDiagnostics) refresh()
             if (currentPage == pageWake) detectorStatus?.text = when {
                 !WakeService.isAlive() -> "未启动"
                 !SherpaWake.isRunning() -> "暂未监听"
                 else -> WakeProvider.status()
             }
-            uiHandler.postDelayed(this, 1200L)
+            if (currentPage == pageWake) refreshInputStatus()
+            uiHandler.postDelayed(this, if (currentPage == pageWake) 400L else 1200L)
         }
     }
     private val themeTicker = object : Runnable {
@@ -271,11 +272,11 @@ class VoiceActivity : Activity() {
         updateRootUi()
         showPage(if (pageViews.containsKey(currentPage)) currentPage else pageStatus)
 
-        // 打开语音界面也算“插件在线”：补一次清单，桌面的状态卡立刻能显示待命
+        // 打开设置只补报清单，服务状态仍由 WakeService 确认。
         PluginReport.register(this)
         PluginReport.standby(this, word)
-        // 首启把两个权限一起要了：麦克风是硬需求，文件权限只影响放歌时的降噪参考。
-        if (savedInstanceState == null && (!hasMic() || !hasStorage())) requestPerms()
+        // 文件权限可选，用户主动选择放歌降噪时再申请。
+        if (savedInstanceState == null && !hasMic()) requestPerms()
     }
 
     /** 从后台回来重新探测：权限可能刚授予、模型可能刚下完；下载中不打断进度显示 */
@@ -316,6 +317,7 @@ class VoiceActivity : Activity() {
     }
 
     override fun onPause() {
+        stopInputCheck()
         uiHandler.removeCallbacks(statusTicker)
         uiHandler.removeCallbacks(themeTicker)
         super.onPause()
@@ -474,6 +476,7 @@ class VoiceActivity : Activity() {
 
     private fun showPage(id: Int) {
         val view = pageViews[id] ?: return
+        if (id != pageWake) stopInputCheck()
         currentPage = id
         if (view.parent != null) (view.parent as? ViewGroup)?.removeView(view)
         pageContainer.removeAllViews()
@@ -775,6 +778,127 @@ class VoiceActivity : Activity() {
     }
 
     private var detectorStatus: TextView? = null
+    private var inputStatus: TextView? = null
+    private var inputMode: TextView? = null
+    private var rawLevels: TextView? = null
+    private var inputHint: TextView? = null
+    private var testButton: TextView? = null
+    private var monoEffect: SwitchRowUi? = null
+    private val inputChoices = mutableMapOf<WakeInput, TextView>()
+    private var checking: WakeChannels? = null
+    private var checkUntil = 0L
+
+    private fun musicPlaying(): Boolean = runCatching {
+        getSystemService(android.media.AudioManager::class.java).isMusicActive
+    }.getOrDefault(false)
+
+    private fun changeInput(input: WakeInput) {
+        val prefs = getSharedPreferences("voice_prefs", MODE_PRIVATE)
+        prefs.edit().putBoolean("wake_mono_input", input == WakeInput.MONO)
+            .putBoolean("wake_mic_left", input == WakeInput.LEFT).apply()
+    }
+
+    private fun updateInputChoices() {
+        val picked = SherpaWake.input(this)
+        inputChoices.forEach { (key, button) ->
+            styleSmallButton(button, key == picked)
+            button.isSelected = key == picked
+            button.isEnabled = checking == null
+            button.alpha = if (checking == null) 1f else .55f
+        }
+        monoEffect?.row?.visibility = if (picked == WakeInput.MONO && checking == null) View.VISIBLE else View.GONE
+        testButton?.text = if (checking != null) "取消检测" else "检测声道"
+    }
+
+    private fun startInputCheck() {
+        if (!hasMic()) { requestPerms(); return }
+        if (musicPlaying()) {
+            inputHint?.text = "请先暂停音乐，再点检测声道。"
+            return
+        }
+        val check = SherpaWake.beginCheck()
+        if (check == null) {
+            inputHint?.text = "请先在语音首页启动待命，等播报结束后再试。"
+            return
+        }
+        checking = check
+        checkUntil = android.os.SystemClock.elapsedRealtime() + 4800L
+        updateInputChoices()
+        if (!VoiceBridge.reloadWake(this)) {
+            stopInputCheck("无法启动检测，保留原设置。")
+        } else refreshInputStatus()
+    }
+
+    private fun stopInputCheck(message: String = "检测已取消，保留原设置。", result: WakeChannels.Result? = null) {
+        val test = checking ?: return
+        checking = null
+        // Save the result before lifting the temporary stereo override.
+        result?.input?.let { changeInput(it) }
+        SherpaWake.endCheck(test)
+        updateInputChoices()
+        inputHint?.text = when {
+            result == null -> message
+            result.input == null -> result.message + " 已保留原设置。"
+            else -> result.message + " 请恢复音乐，试说唤醒词。"
+        }
+        if (WakeService.isAlive() && hasMic() &&
+            getSystemService(android.os.PowerManager::class.java)?.isInteractive == true) VoiceBridge.reloadWake(this)
+    }
+
+    private fun refreshInputStatus() {
+        val check = checking
+        if (check != null) {
+            val ms = checkUntil - android.os.SystemClock.elapsedRealtime()
+            when {
+                musicPlaying() -> stopInputCheck("播放声可能干扰检测，已保留原设置。")
+                ms <= 0L -> stopInputCheck(result = check.result())
+                else -> inputHint?.text = "请正常说「一二三四五」，剩余 ${(ms + 999) / 1000} 秒"
+            }
+        }
+        inputMode?.text = SherpaWake.activeAec()
+        inputStatus?.text = if (checking != null) "正在检查原始声道" else SherpaWake.inputStatus()
+        val levels = SherpaWake.channelLevels()
+        rawLevels?.text = levels
+        (rawLevels?.parent as? View)?.visibility = if (levels != null) View.VISIBLE else View.GONE
+    }
+
+    private fun captureSettings(): View {
+        val box = card()
+        box.addView(sectionTitle("唤醒收音"))
+        val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        for (mode in listOf(WakeInput.MONO, WakeInput.LEFT, WakeInput.RIGHT)) {
+            val label = if (mode == WakeInput.MONO) mode.text else mode.text + "收音"
+            val button = smallButton(label, false) {
+                if (checking != null) return@smallButton
+                changeInput(mode)
+                updateInputChoices()
+                inputHint?.text = if (mode == WakeInput.MONO) "仅使用一个收音通道，优先尝试系统回声消除。"
+                    else "已用${mode.text}收音。播放音乐时，另一侧应有播放信号。"
+                if (hasMic()) VoiceBridge.reloadWake(this) else requestPerms()
+            }
+            inputChoices[mode] = button
+            row.addView(button, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+                if (mode != WakeInput.MONO) marginStart = dp(8)
+            })
+        }
+        box.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+        monoEffect = buildSwitchRow("系统回声消除", "仅在单声道唤醒时生效。若车机不支持，会保留原始收音。",
+            SherpaWake.systemAec(this)) { enabled ->
+            getSharedPreferences("voice_prefs", MODE_PRIVATE).edit().putBoolean("wake_system_aec", enabled).apply()
+            if (hasMic()) VoiceBridge.reloadWake(this)
+        }.also { box.addView(it.row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) }) }
+        schemeRowValue("实际方案", "").also { inputMode = it.second; box.addView(it.first) }
+        schemeRowValue("原始输入", "").also { rawLevels = it.second; box.addView(it.first) }
+        schemeRowValue("送入唤醒", "").also { inputStatus = it.second; box.addView(it.first) }
+        box.addView(divider())
+        inputHint = bodyText("停车后暂停音乐，点「检测声道」并说「一二三四五」。仅在本机比较音量，不保存录音。").also { box.addView(it) }
+        testButton = smallButton("检测声道", true) {
+            if (checking != null) stopInputCheck() else startInputCheck()
+        }.also { box.addView(it, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(10) }) }
+        updateInputChoices()
+        refreshInputStatus()
+        return box
+    }
     private fun buildWakePage(): View {
         val col = pageColumn()
 
@@ -885,13 +1009,14 @@ class VoiceActivity : Activity() {
                 WakeProvider.select(this, use)
                 if (hasMic()) VoiceBridge.reloadWake(this)
             }.row)
-            val status = infoRowValue("当前唤醒", WakeProvider.status())
+            val status = schemeRowValue("当前唤醒", WakeProvider.status())
             detectorStatus = status.second
             engineCard.addView(status.first)
         } else engineCard.addView(infoRow("离线唤醒", "Sherpa 关键词识别"))
         engineCard.addView(bodyText(
             "唤醒词保存在本机，修改后立即生效。离线唤醒与中文听写均已内置。"
         ))
+        col.addView(captureSettings(), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
         col.addView(engineCard, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(10) })
@@ -1398,11 +1523,7 @@ class VoiceActivity : Activity() {
             }
         }
 
-        val aec = VoiceBridge.aecEngine(this)
-        aecSchemeValue.text = when {
-            aec == VoiceBridge.AEC_UNISOUND -> "云知声 AEC"
-            else -> "SpeexDSP"
-        }
+        aecSchemeValue.text = SherpaWake.activeAec()
 
         val cloudTts = net.online && !loginBlocked && VoiceServerConfig.serverBase(this).isNotBlank()
         ttsSchemeValue.text = if (cloudTts) "云端动态合成（预录兜底）" else "本地预录提示音"
@@ -2137,7 +2258,7 @@ class VoiceActivity : Activity() {
     private fun requestPerms() {
         val list = ArrayList<String>()
         if (!hasMic()) list.add(Manifest.permission.RECORD_AUDIO)
-        if (!hasStorage()) {
+        else if (!hasStorage()) {
             list.add(
                 if (android.os.Build.VERSION.SDK_INT >= 33) "android.permission.READ_MEDIA_AUDIO"
                 else Manifest.permission.READ_EXTERNAL_STORAGE
@@ -2246,11 +2367,7 @@ class VoiceActivity : Activity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == reqMic) {
-            // 可能同时申请了麦克风和文件权限，按名字定位，别只看第一个
-            val micIdx = permissions.indexOf(Manifest.permission.RECORD_AUDIO)
-            val micOk = micIdx >= 0 &&
-                grantResults.getOrNull(micIdx) == PackageManager.PERMISSION_GRANTED
-            if (!micOk) {
+            if (Manifest.permission.RECORD_AUDIO in permissions && !hasMic()) {
                 Toast.makeText(this, "需要麦克风权限才能识别", Toast.LENGTH_SHORT).show()
             }
             refresh()

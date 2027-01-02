@@ -208,7 +208,7 @@ private val SETTINGS_CATEGORIES = listOf(
     SettingsCategory(CAT_BASIC, "基础与显示", "启用、权限、歌词、插件"),
     SettingsCategory(CAT_LOOK, "外观与布局", "大小、位置、页面、主题"),
     SettingsCategory(CAT_GLASS, "液态与玻璃", "毛玻璃、背景、动画、极细边"),
-    SettingsCategory(CAT_NAV, "导航与全屏", "安静模式、收起态、极细边"),
+    SettingsCategory(CAT_NAV, "导航与全屏", "巡航态、安静模式、收起态"),
     SettingsCategory(CAT_DYNAMICS, "动态与活动", "停留时长、自动收起"),
     SettingsCategory(CAT_DIAG, "诊断与说明", "运行状态、控制、使用说明")
 )
@@ -240,6 +240,7 @@ private val SETTINGS_INDEX = listOf(
     SettingHit("液态呼吸与水波", CAT_GLASS, "流畅动画或省电静态轮廓", "呼吸 水波 动画 省电 液态"),
     SettingHit("极细边流光", CAT_GLASS, "标准、慢速或关闭扫光", "流光 极细边 动画 扫光"),
     SettingHit("极细边高度", CAT_GLASS, "6dp 到 16dp 视觉高度", "极细边 高度 细条"),
+    SettingHit("巡航态", CAT_NAV, "后台巡航时显示车道、信号灯与音乐", "巡航 驾驶 车道 红绿灯 限速 音乐 歌词"),
     SettingHit("导航时安静模式", CAT_NAV, "导航中语音不自动展开面板", "导航 安静 语音 展开"),
     SettingHit("导航时收起态显示", CAT_NAV, "导航+迷你媒体、仅导航或仅转向提醒", "导航 收起 媒体 转向"),
     SettingHit("导航台显示模式", CAT_NAV, "详细含车速限速电子眼路况条，简洁保留原布局", "导航台 详细 简洁 车速 限速 电子眼 路况"),
@@ -322,6 +323,7 @@ private fun IslandSettingsScreen(onBack: () -> Unit) {
     var edgeHeightDp by remember { mutableIntStateOf(Prefs.edgeHeightDp(ctx)) }
     var outsideTapMode by remember { mutableStateOf(Prefs.outsideTapMode(ctx)) }
     var edgeTapAction by remember { mutableStateOf(Prefs.edgeTapAction(ctx)) }
+    var cruise by remember { mutableStateOf(Prefs.cruise(ctx)) }
     var quietNav by remember { mutableStateOf(Prefs.quietNav(ctx)) }
     var autoEdge by remember { mutableStateOf(Prefs.autoEdge(ctx)) }
     var themeMode by remember { mutableStateOf(Prefs.themeMode(ctx)) }
@@ -1607,6 +1609,18 @@ private fun IslandSettingsScreen(onBack: () -> Unit) {
                                 collapsible = false,
                                 showHeader = false
                             ) {
+                ToggleRow(
+                    skin = skin,
+                    title = "巡航态",
+                    desc = "未规划路线时，显示高德在后台提供的车道、信号灯和车速等信息。播放音乐时右侧显示歌词与控制键。只有路名时保持收起。",
+                    checked = cruise,
+                    onClick = {
+                        cruise = !cruise
+                        Prefs.setCruise(ctx, cruise)
+                    }
+                )
+                if (cruise) CruiseExample(dark, lyrics)
+                RowDivider(skin)
                 ToggleRow(
                     skin = skin,
                     title = "导航时安静模式",

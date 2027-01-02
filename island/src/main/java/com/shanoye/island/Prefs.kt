@@ -18,6 +18,7 @@ object Prefs {
     private const val K_GLASS_REFRESH = "glass_refresh"
     private const val K_EXPANDED_BG_OPACITY = "expanded_bg_opacity"
     private const val K_AMBIENT_MODE = "ambient_mode"
+    private const val K_CRUISE = "cruise_panel_enabled"
     private const val K_QUIET_NAV = "quiet_nav"
     private const val K_AUTO_EDGE = "fullscreen_edge"
     private const val K_AUTO_EDGE_DELAY = "fullscreen_edge_delay"
@@ -225,6 +226,12 @@ object Prefs {
     }
 
     /** 导航期间安静模式：不自动展开灵动岛 */
+    fun cruise(ctx: Context) = sp(ctx).getBoolean(K_CRUISE, false)
+
+    fun setCruise(ctx: Context, enabled: Boolean) {
+        sp(ctx).edit().putBoolean(K_CRUISE, enabled).apply()
+    }
+
     fun quietNav(ctx: Context): Boolean = sp(ctx).getBoolean(K_QUIET_NAV, false)
 
     fun setQuietNav(ctx: Context, on: Boolean) {

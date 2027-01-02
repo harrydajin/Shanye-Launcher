@@ -16,6 +16,9 @@ class WakeProfileTest {
     }
     @Test fun changingEitherSettingRequiresANewListener() {
         val running = SherpaWake.Profile("你好小野", false, false)
+        assertNotEquals(running, running.copy(input = WakeInput.MONO))
+        assertNotEquals(running, running.copy(input = WakeInput.LEFT))
+        assertNotEquals(running, running.copy(systemAec = false))
         assertNotEquals(running, SherpaWake.Profile("你好小野", false, true))
         assertEquals(running, SherpaWake.Profile("你好小野", false, false))
         assertNotEquals(running, SherpaWake.Profile("你好小野", true, false))

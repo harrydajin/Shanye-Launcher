@@ -2,4 +2,6 @@
     <!-- 应用显示名。包名仍是 com.example.carlauncher，换应用名不影响已装数据 -->
     <string name="app_name">山野桌面</string>
     <string name="backgate_desc">让返回键始终归桌面处理，避免被容器里的地图应用抢走</string>
+    <string name="split_service_name">山野手势分屏</string>
+    <string name="split_service_desc">全屏应用从左边缘或右边缘向内滑出应用列表，横滑中间竖条切换比例，滑到边缘恢复全屏。使用系统无障碍操作调整分屏，返回桌面时退出山野发起的分屏。仅在本机根据应用包名和窗口位置判断结果。不读取界面文字或输入内容，不上传记录。关闭此服务即可停止。</string>
 </resources>

@@ -404,6 +404,13 @@ object VoiceLinkHub {
         val speechId = turnSeq
         val run = Runnable {
             if (!isTurnCurrent(speechId)) return@Runnable
+            // 先退出未完成的选点和倒计时。不能让选点把收尾语当成无效序号再开麦。
+            if (com.example.carshared.SpokenControls.endsDialog(text)) {
+                SceneVoice.reset()
+                NavPick.dismiss()
+                deliverReply(host, text, VoiceIntent.Reply("好的", "ok", endSession = true), speechId)
+                return@Runnable
+            }
             SceneVoice.cloudQuery(text)?.let { query ->
                 SceneVoice.reset()
                 requestScene(host, text, query, speechId)

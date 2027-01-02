@@ -896,6 +896,11 @@ object IslandBridge {
                 }
             }
             put("lanes", lanesArr)
+            // 无引导路段可供核对，巡航箭头只保留近期真实上报的帧。灵动岛断更也要撤下。
+            if (!nav.active && lanesFresh) put("lanesUntil", nav.lanesAt + 20_000L)
+            if (traffic.remainLightsFresh(trafficNow)) {
+                put("countUntil", traffic.remainLightsAt + com.example.carlauncher.nav.TrafficTtl.REMAIN_LIGHTS_MS)
+            }
             // 红绿灯/路况：数据源跟随默认导航（AmapStatus 采集），灵动岛本地按 trafficUpdatedAt 1Hz 倒推秒数
             put("trafficColor", trafficLight?.color?.wire.orEmpty())
             put("trafficSeconds", trafficLight?.seconds ?: -1)

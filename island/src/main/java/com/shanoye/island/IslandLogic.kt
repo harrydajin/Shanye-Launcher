@@ -218,13 +218,7 @@ object NavMidLogic {
                 else -> "导航中"
             }
         }
-        // 巡航态：优先展示当前道路；没有路名时退回沿途路况/信号灯数
-        val curRoad = nav.road.substringBefore(" → ").trim()
-        if (curRoad.isNotBlank()) return "沿 $curRoad 巡航"
-        val road = TrafficUiLogic.roadDistanceText(nav, nowMs)
-        if (road.isNotBlank()) return road
-        if (nav.remainTrafficLights > 0) return "前方 ${nav.remainTrafficLights} 个红绿灯"
-        return "高德巡航中"
+        return CruisePolicy.summary(nav, nowMs)
     }
 
     fun secondaryText(nav: IslandNav, nowMs: Long): String {

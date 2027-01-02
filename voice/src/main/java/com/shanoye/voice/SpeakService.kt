@@ -144,7 +144,8 @@ class SpeakService : Service() {
 
         // 会话里先吱一声"开始回话"，把"等不到回答就续麦"的兜底撤掉
         Dialog.onReplyStarted(intent.getBooleanExtra("nav_pick", false))
-        if (intent.getBooleanExtra(VoiceBridge.EXTRA_END_SESSION, false)) {
+        val terminal = intent.getBooleanExtra(VoiceBridge.EXTRA_END_SESSION, false) || Dialog.ending()
+        if (terminal) {
             Dialog.markDoneAfterReply()
             Log.i(TAG, "本轮回复后结束对话 id=$speechId")
         }
@@ -193,7 +194,8 @@ class SpeakService : Service() {
             if (token == runToken && !done.get() && started.compareAndSet(false, true)) {
                 VoiceBridge.sendSpeakStarted(this, speechId)
                 main.post {
-                    if (speechId != 0L && token == runToken && !done.get() && finishRunnable != null)
+                    // 路线提交和“好的”等收尾播报期间，不再把地图播报当作用户插话。
+                    if (!terminal && speechId != 0L && token == runToken && !done.get() && finishRunnable != null)
                         WakeService.beginBargeIn()
                 }
             }
@@ -268,7 +270,7 @@ class SpeakService : Service() {
      * @return false 表示当前没有正在进行的播报（可由调用方按普通唤醒兜底）
      */
     private fun interruptForBargeInInternal(captureId: Int): Boolean {
-        if (finishRunnable == null || activeSpeechId == 0L) return false
+        if (Dialog.ending() || finishRunnable == null || activeSpeechId == 0L) return false
         val id = activeSpeechId
         val startId = activeStartId
         runToken++

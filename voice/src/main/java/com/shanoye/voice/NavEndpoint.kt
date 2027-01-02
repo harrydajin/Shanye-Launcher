@@ -15,6 +15,7 @@ internal class NavEndpoint(private val choosing: Boolean) {
         val text = Words.clean(partial)
         if (text == latest.text) return
         val limit = when {
+            Words.endsDialog(text) -> 560L
             NavigationWords.stop(text) -> 650L
             choosing && NavigationWords.shortPick(text) -> 560L
             choosing && (number.matches(text) || text in choices) -> 420L
@@ -28,7 +29,11 @@ internal class NavEndpoint(private val choosing: Boolean) {
 
     fun canFinish(quietMs: Long, now: Long): Boolean {
         val match = latest
-        return quietMs >= match.quietMs && now - match.changed >= 260L
+        if (match.quietMs == Long.MAX_VALUE) return false
+        val stable = now - match.changed
+        // 背景播报可能一直超过音量门限。仅对整句退出语提前请求最终结果，绝不执行临时字幕。
+        return (quietMs >= match.quietMs && stable >= 260L) ||
+            (stable >= 1350L && Words.endsDialog(match.text))
     }
 
     private companion object {

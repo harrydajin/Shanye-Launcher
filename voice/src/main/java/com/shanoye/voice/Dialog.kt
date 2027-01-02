@@ -113,11 +113,12 @@ object Dialog {
             return true
         }
         turns++
-        Log.i(TAG, "第 $turns 句（${text.length} 字，回答播完继续下一轮）")
-        doneAfterReply = false
+        // 即使桌面暂时没有回复或旧桌面把它当成选点失败，也不得续麦。
+        doneAfterReply = com.example.carshared.SpokenControls.endsDialog(text)
+        Log.i(TAG, "第 $turns 句（${text.length} 字，收尾=$doneAfterReply）")
         waitingReply = true
         main.removeCallbacks(replyFallback)
-        main.postDelayed(replyFallback, REPLY_WAIT_MS)
+        main.postDelayed(replyFallback, if (doneAfterReply) 1800L else REPLY_WAIT_MS)
         return true
     }
 
@@ -156,6 +157,7 @@ object Dialog {
     /** 桌面开始播回答了，取消「等不到回话」的兜底 */
     private var navPick = false
     fun choosingPlace(): Boolean = active && navPick
+    fun ending(): Boolean = active && doneAfterReply
 
     fun resumeSelection(ctx: Context, onEnd: () -> Unit) {
         if (active) return

@@ -20,7 +20,7 @@
     <p>从第一次安装，到在车机上用好山野。</p>
     <form role="search" hidden><input aria-label="搜索使用帮助" type="search" autocomplete="off" placeholder="搜索容器、补丁、权限、签名…"><button type="reset">清空</button></form>
     <nav class="shortcuts" aria-label="常见故障">
-      <a href="container.html">容器图文指南 ↗</a><a href="#voice-icon">找不到麦克风</a><a href="#patch">补丁怎么装</a><a href="#root">没有授权弹窗</a><a href="#signature">签名不符</a>
+      <a href="updates.html">图文更新日志 ↗</a><a href="container.html">容器图文指南 ↗</a><a href="#voice-icon">找不到麦克风</a><a href="#patch">补丁怎么装</a><a href="#root">没有授权弹窗</a><a href="#signature">签名不符</a>
     </nav>
   </div></header>
   <main class="wrap handbook">
@@ -31,7 +31,7 @@
       <p id="result" role="status" hidden></p>
       <section id="start"><h2>安装与兼容性</h2>
         <details open><summary>我的车机能装吗？</summary>
-          <p>山野桌面及四款工具支持 Android 8.0（API 26）及以上。安卓 8 和 9 请使用壁纸 0.2.86 或更新版本。完整壁纸库需要系统动态壁纸支持和 OpenGL ES 3.0。旧车机可参考下方栖湖兼容说明。可在「设置 → 常用 → 首次设置与权限 → 本机能力」查看系统和架构。</p>
+          <p>山野桌面及四款工具支持 Android 8.0（API 26）及以上。安卓 8 和 9 请使用壁纸 0.2.86 或更新版本。完整壁纸库需要 OpenGL ES 3.0 和可用的系统动态壁纸或山野桌面直放。旧车机可参考下方栖湖兼容说明。可在「设置 → 常用 → 首次设置与权限 → 本机能力」查看系统和架构。</p>
           <p>基础桌面无需 Root。强制结束应用、添加系统小部件和高德原生多路线预览等需要 Root，分屏和默认桌面还取决于车机系统。<a href="https://cnb.cool/shanye-launcher/Shanye-Launcher/-/blob/main/docs/车机兼容性.md">查看逐项兼容说明 ↗</a></p>
         </details>
         <details><summary>该下载哪个安装包？</summary><p>只体验桌面就下载桌面 APK。一次装齐可选五应用合集，在电脑上解压，把需要的 APK 放进 U 盘。停车后从车机文件管理器打开桌面 APK，按系统提示允许安装应用。<a href="index.html#apps">选择安装包</a></p></details>
@@ -103,6 +103,7 @@
         </details>
       </section>
       <section id="downloads"><h2>下载与更新</h2>
+        <details><summary>本次更新了什么？如何退回上一版？</summary><p>查看<a href="updates.html">图文更新日志</a>。在「设置 → 关于桌面 → 更新 → 版本回退」核对目标。首次安装没有上一个版本，回退只影响桌面。</p></details>
         <details id="install-permission" data-keywords="安装权限 被禁止 安装器 打不开 补丁"><summary>系统不允许安装未知应用，应该给谁授权？</summary>
           <p>从 U 盘打开 APK 时，允许当前文件管理器安装应用。从山野桌面发起更新或调用系统安装器时，允许山野桌面。按系统弹窗进入设置，或在「系统设置 → 应用 → 特殊应用权限 → 安装未知应用」选择对应应用。</p>
           <p>返回后确认应用名称和安装来源，若安装器未继续，再点一次安装。完成后可关闭权限。若系统没有该入口、开关不可用或受厂商策略限制，请联系车机厂商。</p>
@@ -117,6 +118,17 @@
         </details>
       </section>
       <section id="tools"><h2>语音与工具</h2>
+        <details id="cruise" data-keywords="巡航 红绿灯 车道 路口 关闭歌词">
+          <summary>不开导航时，如何让灵动岛显示车道和红绿灯？</summary>
+          <p>把灵动岛升级到 1.2.64，在「灵动岛设置 → 导航与全屏」开启「巡航态」，让高德车机版在后台运行。默认关闭，不影响已规划路线的导航。</p>
+          <p>只收到路名时不弹面板。高德未发送或已经过期的车道、灯色和秒数不会显示。请以现场交通信号为准。<a href="updates.html#cruise">查看图文说明</a></p>
+        </details>
+        <details id="voice-exit" data-keywords="一直监听 还在听 导航 取消收音 结束对话 没事了">
+          <summary>导航时怎么让小野停止收音，同时保留路线？</summary>
+          <p>说“没事了”或“结束对话”。已开始的地图引导会继续，尚未确认的选点和倒计时会关闭。需要停止地图引导时，单独说“取消导航”。</p>
+          <p>请把桌面更新到 0.7.63、语音更新到 1.0.83 或以上。右上角的麦克风图标代表语音服务正在运行。结束本轮对话后图标仍会保留，助手会回到等待唤醒词的状态。</p>
+          <p>若面板反复出现「请说话」，停车后暂停音乐并检查<a href="updates.html#voice">唤醒收音和声道设置</a>。</p>
+        </details>
         <details id="voice-icon" data-keywords="语音助手 麦克风 图标消失 运行诊断 没反应 语音唤醒"><summary>右上角没有麦克风，或说「你好小野」没有反应</summary>
           <p>先从应用列表打开山野语音并允许麦克风。回到山野桌面，在「设置 → 高级功能 → 插件」检查语音助手是否启用，找不到时点「重新扫描插件」。</p>
           <p>即使没有图标，也能到「设置 → 高级功能 → 语音助手 → 语音唤醒 → 去设置」，再点「语音首页」查看状态。</p>
@@ -130,7 +142,7 @@
         <details><summary>灵动岛没有显示，或者没有歌词</summary><p>启动灵动岛并允许显示在其他应用上层。播放音乐后仍无曲目时，检查山野桌面的通知使用权和播放器的媒体通知。在线歌词补全需要单独同意。</p>
           <a class="guide-shot" href="images/island.png"><span><img width="1280" height="720" loading="lazy" decoding="async" src="images/island.png" alt="顶部灵动岛实际显示效果"></span><small>灵动岛显示示例</small></a>
         </details>
-        <details><summary>怎么启用内置壁纸「山野 · 栖湖」？</summary><p>安装山野壁纸 0.2.91 或更新版本，打开「启用壁纸」，在系统中确认。升级会保留原有壁纸和幻灯片。想换成栖湖时，在「本地壁纸 → 风景」中点开栖湖并选「使用」。把桌面主题设为自动，开启「日夜调色」，即可看到日间、黄昏与夜间过渡。</p><p>旧车机请搭配桌面 0.7.58 和壁纸 0.2.92 或更新版本。OpenGL ES 2.0 车机会自动进入栖湖兼容动态模式。系统没有动态壁纸确认页时，点「用作桌面背景」即可随桌面切换日夜静态图，点「恢复原背景」撤销。</p>
+        <details><summary>怎么启用内置壁纸「山野 · 栖湖」？</summary><p>安装山野壁纸 0.2.95 或更新版本，打开「启用动态壁纸」。看到系统确认页时按提示确认。升级会保留原有壁纸和幻灯片。想换成栖湖时，在「本地壁纸 → 风景」中点开栖湖并选「使用」。把桌面主题设为自动，开启「日夜调色」，即可看到日间、黄昏与夜间过渡。</p><p>缺少系统选择器时，配合桌面 0.7.62 或更新版本可使用<a href="updates.html#wallpaper">山野桌面直放</a>。OpenGL ES 2.0 支持栖湖兼容动态。若系统限制设置壁纸，可选静态日夜背景。</p>
           <a class="guide-shot" href="images/guide/lake.png"><span><img width="1280" height="720" loading="lazy" decoding="async" src="images/guide/lake.png" alt="山野栖湖兼容模式下右下角的启用壁纸"><i aria-hidden="true" style="left:86.2%;top:86.1%;width:12.7%;height:11.2%"></i></span><small>兼容模式下的「启用壁纸」</small></a>
         </details>
         <details><summary>如何导入壁纸、切换下一张？</summary><p>在山野壁纸的本地页面导入图片、视频或 .mpkg。开启幻灯片并添加多张壁纸后，可以点下一张，或唤醒语音说「换一张壁纸」。云端壁纸库需要自行配置内容服务。</p></details>

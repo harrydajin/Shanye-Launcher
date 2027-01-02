@@ -33,7 +33,6 @@
         <activity
             android:name=".IslandLaunchActivity"
             android:exported="true"
-            android:screenOrientation="landscape"
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
             android:excludeFromRecents="true"
             android:noHistory="true"

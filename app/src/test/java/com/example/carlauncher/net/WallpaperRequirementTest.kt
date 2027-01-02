@@ -5,7 +5,7 @@ import org.junit.Test
 
 class WallpaperRequirementTest {
     @Test fun allowCurrentPackagesEvenWithoutSystemWallpaperSupport() {
-        for (version in listOf("", "0.2.92", "0.2.100", "0.3.0")) {
+        for (version in listOf("", "0.2.92", "0.2.95", "0.2.100", "0.3.0")) {
             assertNull(wallpaperRequirement(version, 26) { error("Unnecessary hardware check") })
         }
     }

@@ -8,6 +8,16 @@ import androidx.compose.runtime.mutableStateOf
 import java.io.File
 import java.io.FileOutputStream
 
+/** 磨砂、主题、时钟都会读取播放状态。服务能力仅在安装、替换、停用或显式启用时复核。 */
+internal class DesktopServiceCache {
+    @Volatile private var verified: Boolean? = null
+
+    fun ready(probe: () -> Boolean): Boolean =
+        verified ?: synchronized(this) { verified ?: probe().also { verified = it } }
+
+    @Synchronized fun reset() { verified = null }
+}
+
 /**
  * 桌面壁纸。**日间、夜间各一张**。
  *
@@ -36,7 +46,9 @@ object Wallpaper {
     private const val KEY_NIGHT_DYNAMIC_COVER = "wallpaper_dynamic_cover_night"
     /** true = 桌面透出系统的动态壁纸（例如 Wallpaper Engine），不再画自己的静态图 */
     private const val KEY_SYSTEM_LIVE = "wallpaper_system_live"
+    private const val KEY_DESKTOP_LIVE = "wallpaper_desktop_live"
     private const val KEY_LAKE = "wallpaper_lake_static"
+    private val desktopService = DesktopServiceCache()
 
     // 只读取同签名壁纸 APK 的固定资源，不加载其代码，不替换用户保存的日夜槽位。
     private fun lakeAssets(ctx: Context): android.content.res.AssetManager? = runCatching {
@@ -46,7 +58,8 @@ object Wallpaper {
         pm.getResourcesForApplication(pkg).assets
     }.getOrNull()
 
-    fun lakeStill(ctx: Context) = sp(ctx).getBoolean(KEY_LAKE, false) && lakeAssets(ctx) != null
+    fun lakeStill(ctx: Context) = sp(ctx).getBoolean(KEY_LAKE, false) &&
+        !isDesktopLive(ctx) && lakeAssets(ctx) != null
 
     private fun lakePath(night: Boolean) = if (night) "wallpapers/lake/night.webp" else "wallpapers/lake/day.webp"
 
@@ -57,14 +70,15 @@ object Wallpaper {
                     for (night in listOf(false, true)) assets.open(lakePath(night)).use { check(it.read() >= 0) }
                 }.isFailure) return false
         } else if (!sp(ctx).getBoolean(KEY_LAKE, false)) return true
-        if (!sp(ctx).edit().putBoolean(KEY_LAKE, on).putBoolean(KEY_SYSTEM_LIVE, false).commit()) return false
+        if (!sp(ctx).edit().putBoolean(KEY_LAKE, on).remove(KEY_DESKTOP_LIVE)
+                .putBoolean(KEY_SYSTEM_LIVE, false).commit()) return false
         if (on) notifyWallpaperEnabled(ctx, false)
         version.value++
         return true
     }
 
     private fun loadLake(ctx: Context, night: Boolean, w: Int, h: Int): Bitmap? {
-        if (!sp(ctx).getBoolean(KEY_LAKE, false)) return null
+        if (!sp(ctx).getBoolean(KEY_LAKE, false) || isDesktopLive(ctx)) return null
         val assets = lakeAssets(ctx) ?: return null
         return runCatching {
             assets.open(lakePath(night)).use { input ->
@@ -140,14 +154,47 @@ object Wallpaper {
                 coverPath.orEmpty()
             )
             .putBoolean(KEY_SYSTEM_LIVE, false)
+            .remove(KEY_DESKTOP_LIVE)
             .remove(KEY_LAKE)
             .commit()
         notifyWallpaperEnabled(ctx, false)
         invalidate()
     }
 
+    /** 直放仅占用桌面背景，不改系统壁纸或用户保存的日夜图、视频和封面。 */
+    internal fun desktopSelected(ctx: Context): Boolean = sp(ctx).getBoolean(KEY_DESKTOP_LIVE, false)
+
+    fun isDesktopLive(ctx: Context): Boolean =
+        desktopSelected(ctx) && desktopService.ready { SystemLiveWallpaper.hasDesktopService(ctx) }
+
+    fun setDesktopLive(ctx: Context, enabled: Boolean): Boolean {
+        val prefs = sp(ctx)
+        if (enabled) {
+            desktopService.reset()
+            if (!desktopService.ready { SystemLiveWallpaper.hasDesktopService(ctx) }) return false
+        } else if (!prefs.getBoolean(KEY_DESKTOP_LIVE, false)) {
+            // 迟到的直放关闭请求不能关闭随后选择的系统动态壁纸或栖湖静态背景。
+            return true
+        }
+        val edit = prefs.edit().putBoolean(KEY_DESKTOP_LIVE, enabled)
+        // 旧版用户可能正使用栖湖静态日夜。直放期间只遮住它，关闭后仍能回到原场景。
+        if (enabled) edit.remove(KEY_SYSTEM_LIVE)
+        if (!edit.commit()) return false
+        notifyWallpaperEnabled(ctx, enabled, direct = enabled)
+        version.value++
+        return true
+    }
+
+    internal fun onDesktopWallpaperPackageChanged(ctx: Context, removed: Boolean) {
+        desktopService.reset()
+        if (!desktopSelected(ctx)) return
+        if (removed) sp(ctx).edit().remove(KEY_DESKTOP_LIVE).apply()
+        else if (isDesktopLive(ctx)) notifyWallpaperEnabled(ctx, true, direct = true)
+        version.value++
+    }
+
     /**
-     * 当前是否用系统动态壁纸（系统 WallpaperService 渲染，桌面窗口透明透出去）。
+     * 直放和系统动态壁纸共享时钟、主题、磨砂及媒体控制逻辑。
      *
      * 不能只看偏好开关：动态壁纸进程崩溃、被系统停掉、升级替换或系统切回默认静态壁纸时，
      * WallpaperManager 里的动态壁纸组件会变回 ImageWallpaper（wallpaperInfo == null），
@@ -155,6 +202,7 @@ object Wallpaper {
      * （粉色星点那张），而不是回落到主题自带壁纸。
      */
     fun isSystemLive(ctx: Context): Boolean {
+        if (isDesktopLive(ctx)) return true
         if (!sp(ctx).getBoolean(KEY_SYSTEM_LIVE, false)) return false
         val info = runCatching {
             android.app.WallpaperManager.getInstance(ctx.applicationContext).wallpaperInfo
@@ -162,9 +210,9 @@ object Wallpaper {
         return info != null
     }
 
-    /** 偏好里的“使用系统动态壁纸”开关（不校验系统实际组件，仅供低频巡检判断是否需要刷新） */
+    /** 低频巡检只在选择了动态播放方式时检查。 */
     fun hasSystemLivePref(ctx: Context): Boolean =
-        sp(ctx).getBoolean(KEY_SYSTEM_LIVE, false)
+        sp(ctx).let { it.getBoolean(KEY_SYSTEM_LIVE, false) || it.getBoolean(KEY_DESKTOP_LIVE, false) }
 
     /** 系统壁纸组件变化（动态壁纸退出/崩溃/恢复）后通知 Compose 与窗口重新计算模式 */
     fun onSystemWallpaperChanged() {
@@ -173,18 +221,20 @@ object Wallpaper {
 
     /** 切到系统动态壁纸：保留已选的静态图 URI，方便随时切回；但桌面只认动态壁纸 */
     fun setSystemLive(ctx: Context) {
-        sp(ctx).edit().putBoolean(KEY_SYSTEM_LIVE, true).remove(KEY_LAKE).commit()
+        sp(ctx).edit().putBoolean(KEY_SYSTEM_LIVE, true).remove(KEY_DESKTOP_LIVE).remove(KEY_LAKE).commit()
         notifyWallpaperEnabled(ctx, true)
         invalidate()
     }
 
     /** 同步山野壁纸 App 里的「启用壁纸」开关状态 */
-    private fun notifyWallpaperEnabled(ctx: Context, enabled: Boolean) {
+    private fun notifyWallpaperEnabled(ctx: Context, enabled: Boolean, direct: Boolean = false) {
         runCatching {
             ctx.applicationContext.sendBroadcast(
                 android.content.Intent("com.example.carwallpaper.action.SET_ENABLED")
                     .setPackage(SystemLiveWallpaper.OWN_PKG)
                     .putExtra("enabled", enabled)
+                    .putExtra("direct", enabled && direct),
+                SystemLiveWallpaper.IPC_PERMISSION
             )
         }
     }
@@ -201,6 +251,7 @@ object Wallpaper {
             .putString(if (night) KEY_NIGHT else KEY_DAY, uri.toString())
             // 选了静态图就退出动态壁纸模式，并清掉该时段的本地动态视频
             .putBoolean(KEY_SYSTEM_LIVE, false)
+            .remove(KEY_DESKTOP_LIVE)
             .remove(KEY_LAKE)
             .remove(if (night) KEY_NIGHT_DYNAMIC else KEY_DAY_DYNAMIC)
             .remove(if (night) KEY_NIGHT_DYNAMIC_COVER else KEY_DAY_DYNAMIC_COVER)
@@ -235,6 +286,7 @@ object Wallpaper {
             .remove(KEY_DAY_DYNAMIC_COVER).remove(KEY_NIGHT_DYNAMIC_COVER)
             .remove(KEY_LAKE)
             .putBoolean(KEY_SYSTEM_LIVE, false)
+            .remove(KEY_DESKTOP_LIVE)
             .commit()
         notifyWallpaperEnabled(ctx, false)
         invalidate()
@@ -263,7 +315,7 @@ object Wallpaper {
 
     /** 只关动态壁纸，退回已保存的静态图或主题自带壁纸 */
     fun clearSystemLive(ctx: Context) {
-        sp(ctx).edit().putBoolean(KEY_SYSTEM_LIVE, false).remove(KEY_LAKE).commit()
+        sp(ctx).edit().putBoolean(KEY_SYSTEM_LIVE, false).remove(KEY_DESKTOP_LIVE).remove(KEY_LAKE).commit()
         notifyWallpaperEnabled(ctx, false)
         invalidate()
     }

@@ -90,24 +90,12 @@
   if (!release) {
     const fallback = 'https://cnb.cool/shanye-launcher/Shanye-Launcher/-/blob/main/docs/download.md';
     all('a[data-file]').forEach(a => { a.href = fallback; });
-    all('.source, .version, [data-open="notes"], .actions small').forEach(el => el.remove());
+    all('.source, .version, .actions small').forEach(el => el.remove());
     all('[data-open="more"]').forEach(b => { b.onclick = () => location.assign(fallback); });
     return;
   }
-  const {tag, notes, files} = release;
+  const {tag, files} = release;
   all('[data-tag]').forEach(n => { n.textContent = tag; });
-  for (const text of notes) {
-    const li = document.createElement('li');
-    const heading = /^\*\*([^*]+)\*\*(.*)$/u.exec(text);
-    if (heading) {
-      const label = document.createElement('strong');
-      label.textContent = heading[1];
-      li.append(label, heading[2]);
-    } else {
-      li.textContent = text;
-    }
-    get('#notes ul').appendChild(li);
-  }
   all('[data-list]').forEach(group => {
     for (const id of group.dataset.list.split(' ')) {
       const file = files[id];

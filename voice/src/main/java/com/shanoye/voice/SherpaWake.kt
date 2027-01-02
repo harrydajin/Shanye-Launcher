@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
 import android.os.SystemClock
 import android.util.Log
 import com.k2fsa.sherpa.onnx.FeatureConfig
@@ -19,8 +20,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * 开源离线唤醒兜底：sherpa-onnx KWS（Apache-2.0）+ 官方中英双语 Zipformer 3M int8 模型。
  *
  * 模型随 APK 打包，唤醒不需要账号、网络或第三方鉴权。
- * VOICE_RECOGNITION 立体声 @16k，ch0=播放回采参考、ch1=麦克风，SpeexDSP 做 AEC 后
- * 取单声道送 KWS。可选的本机回声消除扩展只用于双声道输入。
+ * 双声道先按车机接线整理成「播放参考、麦克风」，再做回声消除。
+ * 单声道仅绑定本次录音会话的系统 AEC，不切换全局音频模式。
  */
 object SherpaWake {
     @Volatile internal var interrupt: SpeechInterrupt? = null
@@ -43,7 +44,68 @@ object SherpaWake {
     private var spotter: KeywordSpotter? = null
     @Volatile
     private var running = false
-    internal data class Profile(val word: String, val useExtension: Boolean, val detector: Boolean)
+    internal data class Profile(val word: String, val useExtension: Boolean, val detector: Boolean,
+        val input: WakeInput = WakeInput.RIGHT, val systemAec: Boolean = true)
+    internal fun monoInput(ctx: Context) =
+        ctx.getSharedPreferences("voice_prefs", Context.MODE_PRIVATE).getBoolean("wake_mono_input", false)
+
+    internal fun input(ctx: Context): WakeInput = when {
+        monoInput(ctx) -> WakeInput.MONO
+        ctx.getSharedPreferences("voice_prefs", Context.MODE_PRIVATE).getBoolean("wake_mic_left", false) -> WakeInput.LEFT
+        else -> WakeInput.RIGHT
+    }
+
+    internal fun systemAec(ctx: Context) =
+        ctx.getSharedPreferences("voice_prefs", Context.MODE_PRIVATE).getBoolean("wake_system_aec", true)
+
+    private fun profile(ctx: Context, word: String, extension: Boolean): Profile {
+        val saved = input(ctx)
+        val route = if (probe != null && saved == WakeInput.MONO) WakeInput.RIGHT else saved
+        return Profile(word, extension, WakeProvider.enabled(ctx), route, systemAec(ctx))
+    }
+
+    @Volatile private var probe: WakeChannels? = null
+    @Volatile private var channels: WakeChannels? = null
+    @Volatile private var actualInput = WakeInput.RIGHT
+    @Volatile private var systemAecEnabled = false
+    @Volatile private var actualAec = ""
+
+    @Synchronized internal fun beginCheck(): WakeChannels? {
+        if (probe != null || interrupt != null || !running) return null
+        return WakeChannels().also { probe = it }
+    }
+
+    @Synchronized internal fun endCheck(test: WakeChannels) {
+        if (test === probe) probe = null
+    }
+
+    internal fun channelLevels(): String? = if (!running) null else
+        (probe ?: channels)?.levels(SystemClock.elapsedRealtime())
+
+    internal fun activeAec(): String = when {
+        !running -> "暂未监听"
+        probe != null -> "检测声道中"
+        actualInput != WakeInput.MONO -> "${actualInput.text}收音 · $actualAec"
+        systemAecEnabled -> "单声道 · 系统回声消除已开启"
+        activeProfile?.systemAec == true -> "单声道 · 系统未提供可用的回声消除"
+        else -> "单声道 · 原始收音"
+    }
+
+    private fun attachAec(recorder: AudioRecord): AcousticEchoCanceler? {
+        val effect = runCatching {
+            if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(recorder.audioSessionId) else null
+        }.getOrNull() ?: return null
+        if (runCatching {
+                if (!effect.enabled) effect.setEnabled(true)
+                effect.enabled
+            }.getOrDefault(false)) return effect
+        runCatching { effect.release() }
+        return null
+    }
+
+    // Only the post-processing peak and its age are exposed, never the audio samples.
+    @Volatile private var signal = WakeInputLevel()
+    fun inputStatus(): String = signal.status(android.os.SystemClock.elapsedRealtime(), running)
     @Volatile private var activeProfile: Profile? = null
     @Volatile
     private var onHit: (() -> Unit)? = null
@@ -97,7 +159,7 @@ object SherpaWake {
         val w = keyword.trim().ifBlank { VoiceBridge.WAKE_WORD }
         VoiceNative.detect(ctx)
         val useExtension = VoiceBridge.aecEngine(ctx) == VoiceBridge.AEC_UNISOUND
-        val profile = Profile(w, useExtension, WakeProvider.enabled(ctx))
+        val profile = profile(ctx, w, useExtension)
         if (running && activeProfile == profile) {
             onHit = hit
             return true
@@ -111,7 +173,7 @@ object SherpaWake {
         }.onFailure { Log.w(TAG, "备用唤醒引擎初始化失败", it) }.getOrNull()
         val kws = spotter
         if (newStream == null && !WakeProvider.connecting()) return false
-        val stereoRec = openStereoRecord()
+        val stereoRec = if (profile.input == WakeInput.MONO) null else openStereoRecord()
         val newRec = stereoRec ?: openMonoRecord()
         if (newRec == null) {
             WakeProvider.stop()
@@ -120,9 +182,20 @@ object SherpaWake {
             return false
         }
         val stereo = stereoRec != null
+        var effect = if (!stereo && profile.systemAec) attachAec(newRec) else null
         try {
-            newRec.startRecording()
+            try {
+                newRec.startRecording()
+                check(newRec.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+            } catch (first: Exception) {
+                if (effect == null) throw first
+                runCatching { effect?.release() }
+                effect = null
+                newRec.startRecording()
+                check(newRec.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+            }
         } catch (t: Throwable) {
+            runCatching { effect?.release() }
             WakeProvider.stop()
             runCatching { newStream?.release() }
             runCatching { newRec.release() }
@@ -131,11 +204,16 @@ object SherpaWake {
         }
         var startGen = 0
         val realThread = Thread({
-            runWorker(startGen, kws, newStream, newRec, stereo, w, ctx.applicationContext, useExtension)
+            runWorker(startGen, kws, newStream, newRec, stereo, w, ctx.applicationContext, useExtension, effect)
         }, "sherpa-kws").apply { isDaemon = true }
         synchronized(stateLock) {
             startGen = ++generation
             activeProfile = profile
+            actualInput = if (stereo) profile.input else WakeInput.MONO
+            channels = if (stereo) WakeChannels() else null
+            systemAecEnabled = effect != null
+            actualAec = "正在准备"
+            signal = WakeInputLevel(stereo)
             onHit = hit
             stream = newStream
             rec = newRec
@@ -157,6 +235,7 @@ object SherpaWake {
         w: String,
         context: Context,
         useExtension: Boolean,
+        effect: AcousticEchoCanceler?,
     ) {
         try {
             if (!stereo) pumpMono(gen, kws, myStream, myRec)
@@ -168,6 +247,7 @@ object SherpaWake {
             if (gen == generation) Log.w(TAG, "开源唤醒音频线程异常", t)
         } finally {
             runCatching { myRec.stop() }
+            runCatching { effect?.release() }
             runCatching { myRec.release() }
             runCatching { myStream?.release() }
             synchronized(stateLock) {
@@ -181,6 +261,19 @@ object SherpaWake {
             }
             Log.i(TAG, "开源唤醒监听结束（$w）")
         }
+    }
+
+    // The extension, Speex and direct interruption must see exactly the same channel order.
+    private fun prepareStereo(bytes: ByteArray): Boolean {
+        val test = probe
+        val now = SystemClock.elapsedRealtime()
+        if (test != null) {
+            test.accept(bytes, now, true)
+            return false
+        }
+        channels?.accept(bytes, now, false)
+        actualInput.normalize(bytes)
+        return true
     }
 
     private fun pumpExtension(ctx: Context, gen: Int, kws: KeywordSpotter?, stream: OnlineStream?, rec: AudioRecord): Boolean {
@@ -198,6 +291,7 @@ object SherpaWake {
                     size += n
                 }
                 if (size != stereo.size || !running || gen != generation) return true
+                if (!prepareStereo(stereo)) continue
                 val mono = runCatching { processor.process(stereo, null) }.getOrElse { return false }
                 if (mono == null || mono.isEmpty()) {
                     if (++empty >= 8) return false
@@ -205,7 +299,7 @@ object SherpaWake {
                 }
                 empty = 0
                 if (mono.size % 2 != 0 || mono.size > stereo.size) return false
-                if (!live) { Log.i(TAG, "云知声扩展已输出音频"); live = true }
+                if (!live) { actualAec = "云知声 AEC"; Log.i(TAG, "云知声扩展已输出音频"); live = true }
                 val capture = interrupt
                 capture?.accept(stereo, mono)
                 if (capture?.stream != null) continue
@@ -243,6 +337,7 @@ object SherpaWake {
                     got += n
                 }
                 if (got < STEREO_READ) break
+                if (!prepareStereo(buf)) continue
                 var pos = 0
                 for (blk in 0 until 2) {
                     val base = blk * AEC_FRAME * 4
@@ -256,6 +351,7 @@ object SherpaWake {
                     val ok = aec != 0L && runCatching {
                         SpeexAec.nativeProcess(aec, near, far, outBlock) == 0
                     }.getOrDefault(false)
+                    actualAec = if (ok) "SpeexDSP" else "未启用回声消除"
                     val src = if (ok) outBlock else near
                     for (i in 0 until AEC_FRAME) {
                         outSamples[pos++] = src[i]
@@ -297,6 +393,8 @@ object SherpaWake {
     /** 送入一帧音频并解码；命中时触发一次回调并返回 true */
     private fun feed(gen: Int, kws: KeywordSpotter?, s: OnlineStream?, samples: FloatArray): Boolean {
         if (!running || gen != generation || fired.get()) return true
+        if (probe != null) return false
+        signal.accept(samples, android.os.SystemClock.elapsedRealtime())
         when (WakeProvider.feed(samples)) {
             WakeProvider.LISTENING -> return false
             WakeProvider.HIT -> {
@@ -357,7 +455,7 @@ object SherpaWake {
 
     fun matches(ctx: Context, keyword: String, engine: String): Boolean {
         val w = keyword.trim().ifBlank { VoiceBridge.WAKE_WORD }
-        return running && activeProfile == Profile(w, engine == VoiceBridge.AEC_UNISOUND, WakeProvider.enabled(ctx))
+        return running && activeProfile == profile(ctx, w, engine == VoiceBridge.AEC_UNISOUND)
     }
 
     /** 释放模型，灭屏停服务时调用，避免常驻占内存 */
@@ -388,7 +486,7 @@ object SherpaWake {
                 continue
             }
             if (r.state == AudioRecord.STATE_INITIALIZED) {
-                Log.i(TAG, "开源唤醒录音源 source=$src stereo 16k（ch0=参考 ch1=麦克风）")
+                Log.i(TAG, "开源唤醒录音源 source=$src stereo 16k")
                 return r
             }
             runCatching { r.release() }

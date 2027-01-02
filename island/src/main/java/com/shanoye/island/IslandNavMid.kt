@@ -62,6 +62,8 @@ internal fun NavMidPanel(
     modifier: Modifier = Modifier,
     carSpeedKph: Float? = null,
     detailed: Boolean = true,
+    cruiseMedia: IslandMedia? = null,
+    cruiseLyrics: Boolean = false,
     voiceLine: String = "",
     listening: Boolean = false,
     level: Float = 0f
@@ -115,6 +117,10 @@ internal fun NavMidPanel(
                 )
             }
     ) {
+        if (!nav.active) {
+            CruiseContent(nav, trafficNowMs, skin, carSpeedKph, cruiseMedia, cruiseLyrics, onTouch, onExpand)
+            return@Box
+        }
         Column(
             Modifier
                 .fillMaxSize()
@@ -316,7 +322,7 @@ private fun AutoFitPrimaryText(
 
 /** 颜色和底纹共同标示推荐车道，保留每个车道的真实顺序与方向。 */
 @Composable
-private fun MidLaneBlock(lanes: List<IslandLane>, blockWidthDp: Float, ink: Color, accent: Color, modifier: Modifier = Modifier) {
+internal fun MidLaneBlock(lanes: List<IslandLane>, blockWidthDp: Float, ink: Color, accent: Color, modifier: Modifier = Modifier) {
     val count = lanes.size.coerceAtLeast(1)
     val slot = blockWidthDp / count
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
@@ -361,7 +367,7 @@ private fun NavMidDetailStrip(detail: NavMidDetail, skin: IslandPalette) {
 }
 
 @Composable
-private fun SpeedCluster(detail: NavMidDetail, skin: IslandPalette) {
+internal fun SpeedCluster(detail: NavMidDetail, skin: IslandPalette) {
     val shape = RoundedCornerShape(9.dp)
     val warn = if (skin.dark) Color(0xFFF87171) else Color(0xFFDC2626)
     Row(
@@ -518,7 +524,7 @@ private fun trafficSegmentColor(wire: String): Color = when (wire.trim().lowerca
 
 /** 秒数始终使用高德原始灯色，不绘制缺少周期依据的进度。 */
 @Composable
-private fun MidLightBadge(seconds: Int, color: Color, ink: Color, diameter: androidx.compose.ui.unit.Dp) {
+internal fun MidLightBadge(seconds: Int, color: Color, ink: Color, diameter: androidx.compose.ui.unit.Dp) {
     val size = diameter.value
     val signal = lerp(color, ink, .18f)
     Box(Modifier.size(diameter).semantics { contentDescription = "信号灯剩余 $seconds 秒" }

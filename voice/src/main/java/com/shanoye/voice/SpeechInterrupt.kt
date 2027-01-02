@@ -21,7 +21,7 @@ internal class SpeechInterrupt(val id: Int, private val onSpeech: () -> Unit) {
     val stats get() = "frames=$frames peak=" + gate.peak + " ref=" + gate.refPeak +
         " voiced=" + gate.voicedFrames + " run=" + gate.longest
 
-    // FYT stereo: left is the speaker reference. The existing AEC supplies clean mono.
+    // SherpaWake normalizes both hardware layouts to [speaker reference, mic] before AEC.
     fun accept(stereo: ByteArray, clean: ByteArray) {
         if (closed || clean.isEmpty() || stereo.size < 4) return
         val count = clean.size / 2

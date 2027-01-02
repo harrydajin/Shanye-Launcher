@@ -170,12 +170,12 @@ object VoiceEngine {
 
     /** 建连和加载模型都不阻塞收音。回退时仍由同一录音线程接收后半句。 */
     internal fun startCapture(stream: SpeechStream, cloud: Boolean, muteMs: Long) {
-        Thread({
+        ListenService.handoff.launch("voice-capture") {
             var rec: AudioRecord? = null
             val frame = ShortArray(640)
             try {
-                if (!stream.accepting) return@Thread
-                rec = openRecord(cloud) ?: return@Thread
+                if (!stream.accepting) return@launch
+                rec = openRecord(cloud) ?: return@launch
                 rec.startRecording()
                 var skip = muteMs.coerceIn(0L, 1000L).toInt() * (SR / 1000)
                 while (stream.accepting) {
@@ -194,7 +194,7 @@ object VoiceEngine {
                 runCatching { rec?.stop() }
                 runCatching { rec?.release() }
             }
-        }, "voice-capture").apply { isDaemon = true }.start()
+        }
     }
 
     internal fun listenOnce(
@@ -210,7 +210,7 @@ object VoiceEngine {
         listening = true
         cancelRequested = false
         lastCancelled = false
-        Thread({
+        ListenService.handoff.launch("voice-listen") {
             var vosk: Recognizer? = null
             var sherpaRec: OnlineRecognizer? = null
             var sherpaStream: OnlineStream? = null
@@ -230,7 +230,7 @@ object VoiceEngine {
                     val m = ensureModel(ctx)
                     if (m == null) {
                         onDone("", false)
-                        return@Thread
+                        return@launch
                     }
                     vosk = Recognizer(m, SR.toFloat())
                     engineService = VoiceBridge.ASR_LOCAL_VOSK
@@ -324,12 +324,12 @@ object VoiceEngine {
                         }
                     }
                     if (input.replaying) continue
-                    if (!heard && now >= openTimeoutMs) {
+                    if (ListenPolicy.noWordsTimeout(now, openTimeoutMs, heard, lastPartial.isNotBlank())) {
                         lastError = "没有听到声音"
                         break
                     }
-                    if (heard && quietSince > 0 && (now - quietSince > TAIL_SILENCE_MS ||
-                            endpoint.canFinish(now - quietSince, now))) break
+                    val quietMs = if (quietSince > 0) now - quietSince else 0L
+                    if (heard && (quietMs > TAIL_SILENCE_MS || endpoint.canFinish(quietMs, now))) break
                     if (now >= 25_000L) break
                 }
 
@@ -340,7 +340,7 @@ object VoiceEngine {
                 if (lastCancelled) {
                     // 取消不是"没听清"：把文字留空、标记置位，让上层别弹提示
                     onDone("", false)
-                    return@Thread
+                    return@launch
                 }
                 val raw = if (sherpaStream != null && sherpaRec != null) {
                     runCatching {
@@ -374,7 +374,7 @@ object VoiceEngine {
                 runCatching { sherpaStream?.release() }
                 listening = false
             }
-        }, "voice-listen").apply { isDaemon = true }.start()
+        }
     }
 
     /**

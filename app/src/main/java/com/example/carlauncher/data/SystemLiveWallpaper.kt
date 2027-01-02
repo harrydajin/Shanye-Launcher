@@ -5,6 +5,7 @@ import android.app.WallpaperManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PixelFormat
@@ -12,6 +13,7 @@ import android.graphics.drawable.ColorDrawable
 import android.view.WindowManager
 import com.example.carlauncher.data.Wallpaper
 import com.example.carlauncher.MainActivity
+import com.example.carshared.DesktopWallpaperContract
 
 /** 自研动态壁纸的磨砂镜像配置：由山野壁纸 App 的「磨砂输出与模糊」统一管理 */
 data class LiveFrostConfig(
@@ -76,8 +78,9 @@ object SystemLiveWallpaper {
     const val WE_SERVICE = "io.wallpaperengine.weclient.WEWallpaperService"
 
     /** 自研 3D 动态壁纸（山野动态壁纸） */
-    const val OWN_PKG = "com.example.carwallpaper"
+    const val OWN_PKG = DesktopWallpaperContract.WALLPAPER
     const val OWN_SERVICE = "com.example.carwallpaper.MountainWallpaperService"
+    internal const val IPC_PERMISSION = "com.example.carlauncher.permission.ECOSYSTEM_IPC"
     private const val STATE_URI = "content://com.example.carwallpaper.state"
     private val stateUri = android.net.Uri.parse(STATE_URI)
     private val inFlight = java.util.concurrent.atomic.AtomicInteger()
@@ -162,9 +165,22 @@ object SystemLiveWallpaper {
     fun isEngineInstalled(ctx: Context): Boolean =
         runCatching { ctx.packageManager.getPackageInfo(WE_PKG, 0); true }.getOrDefault(false)
 
-    /** 当前系统正在用的动态壁纸包名；静态壁纸或没设时返回 null */
+    /** 只在第一次使用、明确启用和应用变动后执行。无需启动壁纸进程。 */
+    internal fun hasDesktopService(ctx: Context): Boolean = runCatching {
+        val pm = ctx.packageManager
+        if (pm.checkSignatures(ctx.packageName, OWN_PKG) != PackageManager.SIGNATURE_MATCH ||
+            ctx.checkSelfPermission(IPC_PERMISSION) != PackageManager.PERMISSION_GRANTED) return@runCatching false
+        val id = ComponentName(OWN_PKG, DesktopWallpaperContract.SERVICE)
+        val service = pm.resolveService(Intent().setComponent(id), 0)?.serviceInfo ?: return@runCatching false
+        service.packageName == id.packageName && service.name == id.className &&
+            service.exported && service.enabled && service.applicationInfo.enabled &&
+            service.permission == IPC_PERMISSION
+    }.getOrDefault(false)
+
+    /** 桌面直放优先。系统当前组件可能仍指向另一款壁纸。 */
     fun currentLiveOwner(ctx: Context): String? =
-        runCatching { WallpaperManager.getInstance(ctx).wallpaperInfo?.packageName }.getOrNull()
+        if (Wallpaper.isDesktopLive(ctx)) OWN_PKG
+        else runCatching { WallpaperManager.getInstance(ctx).wallpaperInfo?.packageName }.getOrNull()
 
     fun isEngineActive(ctx: Context): Boolean = currentLiveOwner(ctx) == WE_PKG
 
@@ -365,9 +381,9 @@ object SystemLiveWallpaper {
         return runCatching { ctx.startActivity(i) }.isSuccess
     }
 
-    /** 按壁纸模式同步主窗口：动态壁纸 → 透明 + FLAG_SHOW_WALLPAPER；静态 → 深色底 */
+    /** 只有系统 WallpaperService 需要透明窗口。直放画布和静态图都在桌面内绘制。 */
     fun applyWindow(activity: Activity) {
-        val live = Wallpaper.isSystemLive(activity)
+        val live = !Wallpaper.isDesktopLive(activity) && Wallpaper.isSystemLive(activity)
         val w = activity.window ?: return
         val hasFlag = (w.attributes.flags and WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER) != 0
         if (live) {

@@ -2,8 +2,6 @@ package com.example.carwallpaper
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.app.WallpaperManager
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -59,6 +57,12 @@ class WallpaperDetailActivity : Activity() {
         scenePath = intent.getStringExtra(EXTRA_PATH).orEmpty()
         sceneTitle = intent.getStringExtra(EXTRA_TITLE) ?: scenePath
         val landscape = LakeScene.isLandscape(scenePath)
+        val support = LakeSupport.inspect(this)
+        if (support.useLakePreview(scenePath == LakeScene.PATH)) {
+            LakeCompatibilityActivity.open(this)
+            finish()
+            return
+        }
         val file = if (landscape) null else SceneStore.resolveFile(this, scenePath)
         if (!landscape && file == null) {
             toast("场景文件不可用")
@@ -162,6 +166,7 @@ class WallpaperDetailActivity : Activity() {
         val planNow = DayNight.planFor(this, baseKey)
         val masterOn = SceneClock.followSystem(this)
         val infoText = when {
+            !support.canApplyScenes -> "${support.reason}，此壁纸仅供预览"
             !masterOn -> "日夜已关闭 · 固定显示日间原画面"
             lakePreview != null -> "时段仅供预览，使用后跟随桌面"
             planNow.mode == DayNight.Mode.SCHEDULE -> {
@@ -173,7 +178,7 @@ class WallpaperDetailActivity : Activity() {
             else -> "预览场景：$sceneTitle"
         }
         bottom.addView(TextView(this).apply {
-            text = infoText
+            text = if (support.desktopPlayback && support.canApplyScenes) "山野桌面直放 · $infoText" else infoText
             setTextColor(Color.parseColor("#CFE3F5"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             maxLines = 2
@@ -209,16 +214,18 @@ class WallpaperDetailActivity : Activity() {
                 cornerRadius = dp(14).toFloat()
             }
             setPadding(dp(38), dp(12), dp(38), dp(12))
-            setOnClickListener { useCurrentScene() }
+            setOnClickListener { useCurrentScene(this) }
         }
-        bottom.addView(useBtn)
+        if (support.canApplyScenes) bottom.addView(useBtn)
         root.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
 
         setContentView(root)
     }
 
-    private fun useCurrentScene() {
+    private fun useCurrentScene(button: TextView) {
         if (scenePath.isBlank()) return
+        val support = LakeSupport.inspect(this)
+        if (!support.canApplyScenes) return toast("${support.reason}，当前背景未改变")
         val wasSlideshow = WallpaperSlideshow.config(this).enabled
         try {
             if (LakeScene.isLandscape(scenePath)) {
@@ -229,32 +236,37 @@ class WallpaperDetailActivity : Activity() {
                 SceneStore.selectAsset(this, SceneStore.normalizedAssetRel(scenePath), sceneTitle)
             }
             if (wasSlideshow) WallpaperSlideshow.setEnabled(this, false)
-            toast(if (wasSlideshow) "已切换为「$sceneTitle」，并退出幻灯片播放" else "已切换为「$sceneTitle」")
         } catch (t: Throwable) {
             toast("切换失败：${t.message}")
             return
         }
+        val selected = if (wasSlideshow) "已选择「$sceneTitle」，并退出幻灯片播放" else "已选择「$sceneTitle」"
+        if (support.desktopPlayback) {
+            button.isEnabled = false
+            button.text = "应用中…"
+            DesktopBridge.desktopPlayback(this, true) { actual ->
+                if (isDestroyed || isFinishing) return@desktopPlayback
+                if (actual == true) {
+                    toast(selected)
+                    finish()
+                } else {
+                    button.isEnabled = true
+                    button.text = "重试"
+                    toast(if (actual == null) "设置已保存，未收到山野桌面确认" else "设置已保存，桌面直放未启用")
+                }
+            }
+            return
+        }
+        toast(selected)
         // 系统动态壁纸组件已是山野壁纸（比如外观里清过背景、桌面侧只是关了开关），
         // 直接通知桌面重新启用动态壁纸模式；否则带去系统确认页启用。
-        if (isOurServiceActive()) {
+        if (LakeSupport.active(this)) {
             SceneStore.setEnabled(this, true)
             DesktopBridge.enableLive(this)
         } else {
-            try {
-                pendingLiveConfirm = true
-                startActivityForResult(
-                    Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER)
-                        .putExtra(
-                            WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,
-                            ComponentName(this, MountainWallpaperService::class.java)
-                        ),
-                    REQ_LIVE
-                )
-                return
-            } catch (_: Throwable) {
-                pendingLiveConfirm = false
-                LakeCompatibilityActivity.open(this, still = true)
-            }
+            pendingLiveConfirm = LakeSupport.confirm(this, REQ_LIVE)
+            if (!pendingLiveConfirm) toast("无法打开系统动态壁纸设置，桌面背景未改变")
+            return
         }
         finish()
     }
@@ -266,20 +278,13 @@ class WallpaperDetailActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQ_LIVE) {
             pendingLiveConfirm = false
-            if (isOurServiceActive()) {
+            if (LakeSupport.active(this)) {
                 SceneStore.setEnabled(this, true)
                 DesktopBridge.enableLive(this)
-            }
+            } else toast("尚未启用，已保留原背景")
             finish()
         }
     }
-
-    private fun isOurServiceActive(): Boolean = runCatching {
-        val info = WallpaperManager.getInstance(this).wallpaperInfo
-        info != null &&
-            info.packageName == packageName &&
-            info.serviceName == MountainWallpaperService::class.java.name
-    }.getOrDefault(false)
 
     override fun onResume() {
         super.onResume()
@@ -287,7 +292,7 @@ class WallpaperDetailActivity : Activity() {
         mtPreviewView?.setRendering(true)
         lakePreview?.setRendering(true)
         videoPreviewView?.setRendering(true)
-        if (pendingLiveConfirm && isOurServiceActive()) {
+        if (pendingLiveConfirm && LakeSupport.active(this)) {
             pendingLiveConfirm = false
             SceneStore.setEnabled(this, true)
             DesktopBridge.enableLive(this)

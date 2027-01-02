@@ -22,7 +22,7 @@ import java.security.MessageDigest
 internal fun wallpaperRequirement(version: String, sdk: Int, full: () -> Boolean): String? = when {
     version.isBlank() || (CommunityReleases.compareVersions(version, "0.2.92") ?: -1) >= 0 -> null
     sdk < 29 && CommunityReleases.newer("0.2.86", version) -> "Android 8、9 请使用壁纸 0.2.86 或更新版本"
-    !full() -> "此版本需要系统动态壁纸和 OpenGL ES 3.0，请使用壁纸 0.2.92 或更新版本"
+    !full() -> "此版本需要系统动态壁纸和 OpenGL ES 3.0。请更新至 0.2.95 或更高版本以使用桌面直放或栖湖静态背景"
     else -> null
 }
 

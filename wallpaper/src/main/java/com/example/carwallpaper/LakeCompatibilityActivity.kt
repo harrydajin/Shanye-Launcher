@@ -9,17 +9,21 @@ import android.view.Gravity
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 
-/** 低配车机只展示可用的栖湖入口。保留完整模式的场景、导入文件和幻灯片设置。 */
+/** 从配置面板主动进入的栖湖兼容预览。返回后继续管理原有场景和幻灯片。 */
 internal class LakeCompatibilityActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var action: TextView
     private lateinit var hint: TextView
+    private lateinit var cover: ImageView
     private var enabled = false
     private var pending = false
     private var dynamic = false
+    private var direct = false
+    private var directPending = false
     @Volatile private var preview: Thread? = null
     @Volatile private var showing = false
     @Volatile private var phase: LakeScene.Light? = null
@@ -27,12 +31,18 @@ internal class LakeCompatibilityActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        dynamic = !intent.getBooleanExtra("still", false) && LakeSupport.screen(this) != LakeMode.STATIC
+        val support = LakeSupport.inspect(this)
+        dynamic = !intent.getBooleanExtra("still", false) && support.desktopMode != LakeMode.STATIC
+        direct = dynamic && support.desktopPlayback
         pending = state?.getBoolean("pending") == true
         window.statusBarColor = Color.BLACK
         window.navigationBarColor = Color.BLACK
         val root = FrameLayout(this).apply { setBackgroundColor(0xff102237.toInt()) }
         root.addView(SurfaceView(this).also { it.holder.addCallback(this) })
+        // The status bar can resize the Surface during startup, causing SurfaceFlinger to
+        // drop the first EGL buffer. Keep the preview visible until a full frame is ready.
+        cover = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        root.addView(cover, FrameLayout.LayoutParams(-1, -1))
         fun label(value: String, size: Float) = TextView(this).apply {
             text = value
             textSize = size
@@ -55,8 +65,7 @@ internal class LakeCompatibilityActivity : Activity(), SurfaceHolder.Callback {
         root.addView(label("渲染模式", 15f).apply {
             pill(this, false)
             setOnClickListener {
-                showLakeSettings(if (dynamic) LakeMode.COMPAT else LakeMode.STATIC,
-                    staticDesktop = !dynamic && enabled) { recreate() }
+                showLakeSettings(staticDesktop = !dynamic && enabled) { recreate() }
             }
         }, FrameLayout.LayoutParams(dp(98), dp(46), Gravity.TOP or Gravity.START).apply {
             setMargins(dp(126), dp(18), 0, 0)
@@ -91,11 +100,14 @@ internal class LakeCompatibilityActivity : Activity(), SurfaceHolder.Callback {
 
     private fun describe(mode: LakeMode) {
         hint.text = when {
-            !dynamic -> "当前系统无法启用动态壁纸。静态背景随山野桌面切换日夜。"
+            !dynamic && LakeSupport.inspect(this).desktopPlayback ->
+                "正在预览静态背景。返回后打开「启用动态壁纸」，即可在山野桌面播放。"
+            !dynamic -> "静态背景随山野桌面切换日夜。返回即可管理壁纸。"
             LakeSupport.choice(this) == LakeChoice.STATIC -> "静态日夜 · 画面随时段切换，不持续播放动画。"
             mode == LakeMode.STATIC || (LakeSupport.driverFallback && LakeSupport.runningMode == LakeMode.STATIC) ->
                 "图形驱动不支持动效，已切换为静态日夜画面。"
-            else -> "兼容动态 · 保留日夜、水面与飞鸟。当前设备仅开放栖湖。"
+            direct -> "山野桌面直放 · 兼容动态，保留日夜、水面与飞鸟。"
+            else -> "兼容动态 · 保留日夜、水面与飞鸟。返回即可管理壁纸。"
         }
     }
 
@@ -124,8 +136,27 @@ internal class LakeCompatibilityActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
+    private fun requestDesktop(on: Boolean?) {
+        if (directPending) return
+        directPending = true
+        action.isEnabled = false
+        action.text = "正在确认…"
+        DesktopBridge.desktopPlayback(this, on) { actual ->
+            directPending = false
+            if (isFinishing || isDestroyed) return@desktopPlayback
+            update(actual ?: DesktopBridge.directEnabled(this))
+            when {
+                actual == null -> message("未收到山野桌面确认，请检查桌面版本并重试")
+                on != null && actual != on -> message(if (actual) "关闭失败，桌面直放仍已开启" else "未能启用桌面直放")
+                on != null -> message(if (actual) "已启用山野桌面直放" else "已关闭桌面直放")
+                else -> Unit
+            }
+        }
+    }
+
     private fun toggle() {
         if (!dynamic) return still(!enabled)
+        if (direct) return requestDesktop(!enabled)
         if (enabled) {
             SceneStore.setEnabled(this, false)
             DesktopBridge.disableLive(this)
@@ -133,14 +164,8 @@ internal class LakeCompatibilityActivity : Activity(), SurfaceHolder.Callback {
         } else if (LakeSupport.active(this)) {
             applyLive()
         } else if (!pending) {
-            pending = true
-            try {
-                startActivityForResult(LakeSupport.request(this), CONFIRM)
-            } catch (_: RuntimeException) {
-                pending = false
-                open(this, still = true)
-                finish()
-            }
+            pending = LakeSupport.confirm(this, CONFIRM)
+            if (!pending) message("无法打开系统动态壁纸设置，已保留原背景")
         }
     }
 
@@ -169,7 +194,11 @@ internal class LakeCompatibilityActivity : Activity(), SurfaceHolder.Callback {
     override fun onResume() {
         super.onResume()
         showing = true
-        if (dynamic) update(LakeSupport.active(this) && SceneStore.isEnabled(this)) else still(null)
+        when {
+            direct -> requestDesktop(null)
+            dynamic -> update(LakeSupport.active(this) && SceneStore.isEnabled(this))
+            else -> still(null)
+        }
     }
 
     override fun onPause() {
@@ -180,9 +209,31 @@ internal class LakeCompatibilityActivity : Activity(), SurfaceHolder.Callback {
     override fun surfaceCreated(holder: SurfaceHolder) {
         val window = LakeWindow(applicationContext, holder, alive = { preview === Thread.currentThread() }, visible = { showing },
             staticOnly = LakeSupport.choice(this) == LakeChoice.STATIC,
-            phase = { phase }, onMode = { mode -> runOnUiThread { describe(mode) } })
+            phase = { phase }, onMode = { mode ->
+                val owner = Thread.currentThread()
+                runOnUiThread {
+                    if (preview !== owner || isDestroyed || isFinishing) return@runOnUiThread
+                    describe(mode)
+                    cover.animate().alpha(0f).setDuration(160L).withEndAction {
+                        if (preview === owner) cover.setImageDrawable(null)
+                    }.start()
+                }
+            })
         preview = Thread({
             try {
+                if (dynamic) {
+                    val owner = Thread.currentThread()
+                    val bitmap = runCatching {
+                        val light = phase ?: LakeScene.current(applicationContext, System.currentTimeMillis())
+                        LakeScene.decode(applicationContext, light.dominant, 2)
+                    }.getOrNull()
+                    if (bitmap != null) runOnUiThread {
+                        if (preview === owner && !isDestroyed && !isFinishing) {
+                            cover.alpha = 1f
+                            cover.setImageBitmap(bitmap)
+                        }
+                    }
+                }
                 window.render(dynamic)
             } catch (_: InterruptedException) {
                 // Surface 被关闭。
@@ -197,6 +248,8 @@ internal class LakeCompatibilityActivity : Activity(), SurfaceHolder.Callback {
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         val worker = preview
         preview = null
+        cover.animate().cancel()
+        cover.setImageDrawable(null)
         worker?.interrupt()
         worker?.join(1000)
     }

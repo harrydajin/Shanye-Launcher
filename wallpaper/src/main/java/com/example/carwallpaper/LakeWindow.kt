@@ -12,7 +12,8 @@ import android.view.SurfaceHolder
 /** 旧车机只需一个窗口，不申请共享上下文、镜像 pbuffer、深度缓冲或 GLES 3。 */
 internal class LakeWindow(
     private val app: Context,
-    private val holder: SurfaceHolder,
+    private val surfaceTarget: android.view.Surface,
+    private val frameBounds: () -> android.graphics.Rect,
     private val alive: () -> Boolean,
     private val visible: () -> Boolean,
     private val phase: () -> LakeScene.Light? = { null },
@@ -20,7 +21,11 @@ internal class LakeWindow(
     private val staticOnly: Boolean = false,
     private val onMode: (LakeMode) -> Unit = {}
 ) {
-    private fun ready() = alive() && !Thread.currentThread().isInterrupted && holder.surface.isValid
+    constructor(app: Context, holder: SurfaceHolder, alive: () -> Boolean, visible: () -> Boolean,
+                phase: () -> LakeScene.Light?, staticOnly: Boolean, onMode: (LakeMode) -> Unit) :
+        this(app, holder.surface, { holder.surfaceFrame }, alive, visible, phase, false, staticOnly, onMode)
+
+    private fun ready() = alive() && !Thread.currentThread().isInterrupted && surfaceTarget.isValid
 
     fun render(dynamic: Boolean) {
         if (dynamic) {
@@ -57,7 +62,7 @@ internal class LakeWindow(
             context = EGL.eglCreateContext(display, configs[0], EGL.EGL_NO_CONTEXT,
                 intArrayOf(EGL.EGL_CONTEXT_CLIENT_VERSION, 2, EGL.EGL_NONE), 0)
             check(context != EGL.EGL_NO_CONTEXT)
-            surface = EGL.eglCreateWindowSurface(display, configs[0], holder.surface, intArrayOf(EGL.EGL_NONE), 0)
+            surface = EGL.eglCreateWindowSurface(display, configs[0], surfaceTarget, intArrayOf(EGL.EGL_NONE), 0)
             check(surface != EGL.EGL_NO_SURFACE && EGL.eglMakeCurrent(display, surface, surface, context))
             LakeGraphics.capture(desktop)
             if (staticOnly) {
@@ -66,7 +71,7 @@ internal class LakeWindow(
                 var width = 0
                 var height = 0
                 while (ready()) {
-                    val frame = holder.surfaceFrame
+                    val frame = frameBounds()
                     if (!visible() || frame.width() < 1 || frame.height() < 1) {
                         last = -1
                         Thread.sleep(150)
@@ -89,7 +94,7 @@ internal class LakeWindow(
             lake = LakeRenderer(app, compact = true).apply {
                 init(cover) {
                     if (!ready()) throw InterruptedException()
-                    val frame = holder.surfaceFrame
+                    val frame = frameBounds()
                     it.drawCover(frame.width().coerceAtLeast(1), frame.height().coerceAtLeast(1))
                     check(EGL.eglSwapBuffers(display, surface))
                     Log.i(TAG, "Lake cover in ${SystemClock.uptimeMillis() - start} ms")
@@ -98,7 +103,7 @@ internal class LakeWindow(
             var first = true
             while (ready()) {
                 val started = SystemClock.uptimeMillis()
-                val frame = holder.surfaceFrame
+                val frame = frameBounds()
                 val w = frame.width()
                 val h = frame.height()
                 if (w <= 0 || h <= 0 || !visible()) {
@@ -143,11 +148,11 @@ internal class LakeWindow(
                 continue
             }
             val index = (phase() ?: LakeScene.current(app, System.currentTimeMillis())).dominant
-            val frame = holder.surfaceFrame
+            val frame = frameBounds()
             if (index != last || frame.width() != width || frame.height() != height) {
                 val bmp = LakeScene.decode(app, index, if (frame.width() <= 836 && frame.height() <= 470) 2 else 1)
                 try {
-                    val canvas = holder.lockCanvas()
+                    val canvas = surfaceTarget.lockCanvas(null)
                     if (canvas != null) {
                         try {
                             width = canvas.width
@@ -157,7 +162,7 @@ internal class LakeWindow(
                             val y = (height - bmp.height * scale) / 2
                             canvas.drawBitmap(bmp, null, RectF(x, y, width - x, height - y), paint)
                         } finally {
-                            holder.unlockCanvasAndPost(canvas)
+                            surfaceTarget.unlockCanvasAndPost(canvas)
                         }
                         if (last < 0) onMode(LakeMode.STATIC)
                         last = index

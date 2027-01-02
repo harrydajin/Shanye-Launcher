@@ -42,9 +42,10 @@ internal object WakeProvider {
     }.getOrNull()
     fun connecting() = active != null
     fun ready() = active?.ready == true
-    fun status() = active?.let {
-        if (it.ready) it.name else (if (SherpaWake.fallbackReady()) "Sherpa · " else "") + reason.ifBlank { "正在连接" }
-    } ?: if (SherpaWake.fallbackReady()) "Sherpa" else "暂未监听"
+    fun status(): String {
+        val current = active
+        return wakeChannelText(current?.name, current?.ready == true, SherpaWake.fallbackReady(), reason)
+    }
     fun start(ctx: Context, word: String) {
         stop()
         if (!enabled(ctx)) return
@@ -92,7 +93,7 @@ internal object WakeProvider {
                     }
                     11 -> if (ready) hit = true
                     12 -> pending.decrementAndGet()
-                    13 -> fail(if (m.arg2 == 18006) "请检查系统时间" else "服务不可用（${m.arg2}）")
+                    13 -> fail(detectorError(m.arg2))
                 }
             }
             true

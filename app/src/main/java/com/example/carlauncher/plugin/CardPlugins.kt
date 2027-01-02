@@ -192,6 +192,19 @@ object CardPlugins {
     private val handler = Handler(Looper.getMainLooper())
     private var saveScheduled = false
     private var voiceBootConfirmed = false
+    // 语音的前台服务会通过同签名广播主动应答。普通应用往往看不到其他 UID 的进程，
+    // 而打开语音设置也会创建进程，不能用进程表判断唤醒服务是否在运行。
+    private val voicePresence = VoicePresence(handler) {
+        val app = appCtx
+        if (app != null && isEnabled(VoiceBridge.VOICE_PKG)) {
+            // 仅探测已经应答过的旧语音，不能像用户手动刷新那样唤起被强停的应用。
+            runCatching {
+                app.sendBroadcast(Intent(PluginProtocol.ACTION_QUERY)
+                    .setClassName(VoiceBridge.VOICE_PKG, VoiceBridge.VOICE_PKG + ".PluginQueryReceiver")
+                    .addFlags(Intent.FLAG_EXCLUDE_STOPPED_PACKAGES))
+            }
+        }
+    }
 
     fun init(ctx: Context) {
         if (registered) return
@@ -340,10 +353,14 @@ object CardPlugins {
             drop(pkg)
             return
         }
-        if (!voiceBootConfirmed && pkg == VoiceBridge.VOICE_PKG &&
-            i.getBooleanExtra("wake_service_alive", false)) {
-            voiceBootConfirmed = true
-            Log.i(TAG, "语音服务已应答，停止开机补启")
+        if (pkg == VoiceBridge.VOICE_PKG && i.hasExtra("wake_service_alive") &&
+            (op == PluginProtocol.OP_REGISTER || op == PluginProtocol.OP_UPDATE)) {
+            val started = i.getBooleanExtra("wake_service_alive", false)
+            if (started && !voiceBootConfirmed) {
+                voiceBootConfirmed = true
+                Log.i(TAG, "语音服务已应答，停止开机补启")
+            }
+            if (isEnabled(pkg)) voicePresence.report(started, i.extras?.getBinder("wake_service_token"))
         }
         when (op) {
             PluginProtocol.OP_REGISTER -> {
@@ -388,6 +405,7 @@ object CardPlugins {
     fun isAlive(pkg: String): Boolean {
         if (pkg.isBlank()) return false
         if (pkg == appCtx?.packageName) return true
+        if (pkg == VoiceBridge.VOICE_PKG) return voicePresence.running
         return alivePkgs[pkg] == true
     }
 
@@ -404,7 +422,7 @@ object CardPlugins {
     private fun probeAlive() {
         val app = appCtx ?: return
         val targets = buildSet {
-            packs.values.forEach { if (it.statusIcon != null) add(it.pkg) }
+            packs.values.forEach { if (it.statusIcon != null && it.pkg != VoiceBridge.VOICE_PKG) add(it.pkg) }
         }
         if (targets.isEmpty()) {
             if (alivePkgs.isNotEmpty()) alivePkgs.clear()
@@ -662,6 +680,7 @@ object CardPlugins {
     }
 
     private fun drop(pkg: String) {
+        if (pkg == VoiceBridge.VOICE_PKG) voicePresence.clear()
         alivePkgs.remove(pkg)
         bootPending.remove(pkg)
         if (packs.remove(pkg) == null) return
@@ -715,6 +734,7 @@ object CardPlugins {
     /** 设置页里开关一个插件；开了立刻重扫它，省得等下一轮 */
     fun setEnabled(ctx: Context, pkg: String, on: Boolean) {
         if (on) disabled.remove(pkg) else disabled[pkg] = true
+        if (!on && pkg == VoiceBridge.VOICE_PKG) voicePresence.clear()
         save()
         if (on) queryOne(ctx, pkg) else data.keys.filter { it.startsWith("plugin:$pkg/") }.forEach { data.remove(it) }
         Log.i(TAG, "插件${if (on) "启用" else "停用"}：$pkg")
@@ -946,6 +966,7 @@ object CardPlugins {
         disabled.clear()
         autostartDisabled.clear()
         alivePkgs.clear()
+        voicePresence.clear()
         loadCache(app)
         handler.post { queryAll(app) }
         pokeAliveProbe()
