@@ -8,19 +8,22 @@
   <title>帮助中心 · 山野桌面</title>
   <link rel="icon" href="site/app.png">
   <link rel="stylesheet" href="site/main.css">
-  <link rel="stylesheet" href="site/help.css">
-  <script defer src="site/help.js"></script>
+  <link rel="stylesheet" href="site/help.css?v=2">
+  <script defer src="site/help.js?v=2"></script>
 </head>
 <body>
   <header class="guide-top"><div class="wrap">
     <nav aria-label="网站导航"><a href="index.html"><img src="site/app.png" width="34" height="34" alt="">山野桌面</a><a href="index.html#apps">应用下载 ↗</a></nav>
     <h1>帮助中心</h1>
     <p>从第一次安装，到在车机上用好山野。</p>
-    <form role="search" hidden><input aria-label="搜索使用帮助" type="search" autocomplete="off" placeholder="搜索安装、语音、壁纸、更新…"><button type="reset">清空</button></form>
+    <form role="search" hidden><input aria-label="搜索使用帮助" type="search" autocomplete="off" placeholder="搜索容器、补丁、权限、签名…"><button type="reset">清空</button></form>
+    <nav class="shortcuts" aria-label="常见故障">
+      <a href="#container">容器打不开</a><a href="#patch">补丁怎么装</a><a href="#root">没有授权弹窗</a><a href="#signature">签名不符</a>
+    </nav>
   </div></header>
   <main class="wrap handbook">
     <aside><nav aria-label="帮助目录">
-      <a href="#start">安装与兼容性</a><a href="#setup">第一次使用</a><a href="#downloads">下载与更新</a><a href="#tools">语音与工具</a><a href="#feedback">问题反馈</a>
+      <a href="#start">安装与兼容性</a><a href="#setup">第一次使用</a><a href="#container">应用容器与补丁</a><a href="#downloads">下载与更新</a><a href="#tools">语音与工具</a><a href="#feedback">问题反馈</a>
     </nav></aside>
     <div class="faq-list">
       <p id="result" role="status" hidden></p>
@@ -30,14 +33,70 @@
           <p>基础桌面无需 Root。强制结束应用、添加系统小部件和高德原生多路线预览等需要 Root，分屏和默认桌面还取决于车机系统。<a href="https://cnb.cool/shanye-launcher/Shanye-Launcher/-/blob/main/docs/车机兼容性.md">查看逐项兼容说明 ↗</a></p>
         </details>
         <details><summary>该下载哪个安装包？</summary><p>只体验桌面就下载桌面 APK。一次装齐可选五应用合集，在电脑上解压，把需要的 APK 放进 U 盘。停车后从车机文件管理器打开桌面 APK，按系统提示允许安装应用。<a href="index.html#apps">选择安装包</a></p></details>
-        <details><summary>提示签名冲突或无法覆盖安装</summary><p>先在「设置 → 关于桌面 → 配置」导出配置，再确认能切回原厂桌面。检查包名、签名来源和版本，优先使用同一来源的新版本。不要直接卸载正在使用的桌面。</p></details>
+        <details id="signature"><summary>提示「签名不符，已保护现有应用」或无法覆盖安装</summary>
+          <p><strong>请先保留现有应用。</strong> 桌面或语音升级时，即使应用名字一样，签名不同也无法直接覆盖。先确认安装包来自原来的发布渠道，版本没有降低。反复授权或安装容器补丁解决不了签名冲突。</p>
+          <ol>
+            <li>到「设置 → 关于桌面 → 配置」导出可备份的设置。旧版没有导出功能时，先截图保留布局，并另存需要的文件。</li>
+            <li>确认能切回原厂桌面，并能从它打开文件管理器。优先使用同一签名的更新包。</li>
+            <li>若正在使用迁移工具，点「检查桌面」或「检查桌面和语音」。只显示「安装」但已有旧版，或仍提示签名不符时，请停止操作，把版本、提示和签名摘要提交到<a href="#feedback">问题反馈</a>。</li>
+          </ol>
+          <p>换签迁移需要先卸载，会清除对应应用的本地数据。只在确认备份和备用桌面可用后操作，最后再迁移桌面。</p>
+        </details>
       </section>
       <section id="setup"><h2>第一次使用</h2>
         <details><summary>怎么设默认桌面、音乐和导航？</summary><p>先试用并确认能切回原厂桌面。在「设置 → 常用 → 首次设置与权限」选择常用应用。旧版可以从车机系统选择默认桌面，在「组件 → 音乐卡片」选播放器。系统禁止更换主屏幕时仍可从应用列表启动山野。</p></details>
         <details><summary>哪些权限可以跳过？是否要登录？</summary><p>可跳过首次引导，基础桌面无需账号。通知使用权用于媒体信息，麦克风用于语音输入，悬浮窗用于灵动岛和语音选点。天气、在线歌词可单独授权。在线 AI 和云端资源按需配置，是否登录由所连接的服务决定。</p></details>
         <details><summary>天气没有定位或城市不对</summary><p>点天气卡片允许联网并检查系统定位。若常用地点没有 GPS 信号，可以手动选择常驻城市。按省名加市名搜索并核对地区，避免同名地点。IP 定位可能落在网络出口所在城市。</p></details>
       </section>
+      <section id="container"><h2>应用容器与补丁</h2>
+        <div class="triage">
+          <strong>先判断卡在哪一步</strong>
+          <p>停车并结束导航，打开「设置 → 组件 → 应用容器」。补丁已经在桌面安装包里，只解决部分车机上应用反复跳回全屏的问题。</p>
+          <div><a href="#layout">首页没有容器 →</a><a href="#root">提示需要 Root →</a><a href="#patch">应用跳回全屏 →</a><a href="#touch">黑屏或点不动 →</a></div>
+        </div>
+        <details id="layout" data-keywords="添加 卡片 位置 不显示 找不到 无法使用"><summary>首页没有容器，或者开启后没有变化</summary>
+          <ol>
+            <li>进入「设置 → 桌面 → 布局 → 编辑页面布局」，也可以在首页双指捏合进入编辑。</li>
+            <li>查看首页是否有「应用容器」。没有时先挪开卡片、留出空间，点「添加元素 → 应用容器」，调好位置和大小后点「完成」。编辑时不显示应用画面。</li>
+            <li>进入「设置 → 组件 → 应用容器」，开启容器，点「容器默认应用」选择已安装的地图，再回首页打开。普通应用图标仍可能全屏启动。</li>
+          </ol>
+        </details>
+        <details id="root" data-keywords="授权失败 被拒绝 无法开启 没反应 su 超时"><summary>提示需要 Root，点了没有授权弹窗</summary>
+          <p>让桌面先完成设备检测。显示无需 Root 时直接开启，无需下载管理器或补丁。若提示必须授权，请确认车机本身已具备 Root 能力。</p>
+          <ol>
+            <li>在容器设置中主动申请授权。已有 Magisk 时，打开「超级用户」，检查山野桌面是否被拒绝，确认信任后再允许。</li>
+            <li>返回山野，重新检查授权。若提示找不到可用的 su，或系统没有 Root 服务，只装管理器 APK 无法取得 Root。请先咨询车机厂商。</li>
+          </ol>
+          <p>不授予 Root 也能使用桌面和全屏导航。普通悬浮窗、无障碍和安装应用权限不能替代 Root。<a href="#software">查看软件来源</a></p>
+        </details>
+        <details id="patch" data-keywords="不会安装 下载补丁 缺模块 PaneHook 系统注入 补丁没生效"><summary>容器里的应用总跳回全屏，补丁怎么装？</summary>
+          <p>先换一个应用试试。如果只有某个应用异常，可以在「应用启动方式」里将它设为全屏。<strong>内置的「容器屏补丁」最低要求 Android 10</strong>，还需要已有 Root 授权和兼容的 LSPosed 环境。Android 8、9 可单独检查基础容器。</p>
+          <ol>
+            <li><strong>找到安装入口。</strong> 桌面 0.7.58 在「设置 → 组件 → 应用容器 → 容器系统注入」。若开关关闭，开启后再点一次查看模块状态。看到「缺模块」时点「安装补丁模块」。</li>
+            <li><strong>如果看到新版向导，</strong>先完成「基础设置」，再进「可选补丁」，点「安装内置补丁」。按提示允许山野桌面安装应用，在系统安装器确认。完成后可收回安装权限。</li>
+            <li><strong>确认模块状态。</strong> 在 LSPosed 的模块列表中核对「容器屏补丁」与「系统框架」作用域。刚做过更改时，停车后按车机说明正常重启，再回原入口复检。</li>
+          </ol>
+          <p>显示「已安装」或「开关已开启」不代表已加载。显示「补丁已生效」后，再打开原来的应用验证。若仍失败，请看<a href="#activation">补丁状态排查</a>。</p>
+        </details>
+        <details id="software" data-keywords="下载地址 软件 缺少管理器 找不到 LSPosed Magisk"><summary>管理器和框架去哪里下载？</summary>
+          <p>已装好相关环境的车机无需重复下载。先检查系统通知、应用列表和已有的管理器快捷方式。没有独立图标也可能已经装好。</p>
+          <p><a href="https://github.com/topjohnwu/Magisk/releases" rel="noopener noreferrer" target="_blank">Magisk 官方发布页 ↗</a>　管理已有的 Root 授权。<br><a href="https://github.com/LSPosed/LSPosed/releases" rel="noopener noreferrer" target="_blank">LSPosed 官方发布页 ↗</a>　核对补丁所需框架的版本和兼容说明。</p>
+          <p>先按车机型号、Android 版本和厂商说明判断是否适用。系统框架不能当普通 APK 安装，不要直接刷入不明文件。山野桌面本身请从<a href="index.html#apps">官网下载</a>。</p>
+        </details>
+        <details id="activation" data-keywords="重启 已安装 未生效 未加载 模块 启用失败"><summary>安装后仍显示「缺模块」或「补丁没生效」</summary>
+          <p>先到系统应用列表查「容器屏补丁」。查不到时，确认上一次系统安装是否完成。查得到时，确认没有被停用，检查桌面 Root 授权和框架模块状态，再重启并复检。部分车机熄屏后只是休眠。</p>
+          <p>仍提示缺模块时请勿重复安装。记录 Android 版本、桌面版本、模块状态和失败提示，<a href="#feedback">提交反馈</a>。如果原本显示正常，可以关闭补丁开关。</p>
+        </details>
+        <details id="touch" data-keywords="容器无法使用 无响应 卡住 触摸 不能点 白屏"><summary>容器黑屏、卡住或能看见却点不动</summary>
+          <p>先全屏打开同一个应用，完成首次启动、登录和应用自己的权限提示。再回容器测试，换一个应用交叉验证。</p>
+          <p>仅一个应用异常时先用全屏模式。所有应用都点不动时，检查桌面权限和车机系统对多窗口、触控转发的支持。补丁无法保证解决触控问题。反馈时请注明全屏测试结果。</p>
+        </details>
+      </section>
       <section id="downloads"><h2>下载与更新</h2>
+        <details id="install-permission" data-keywords="安装权限 被禁止 安装器 打不开 补丁"><summary>系统不允许安装未知应用，应该给谁授权？</summary>
+          <p>从 U 盘打开 APK 时，允许当前文件管理器安装应用。从山野桌面发起更新或调用系统安装器时，允许山野桌面。按系统弹窗进入设置，或在「系统设置 → 应用 → 特殊应用权限 → 安装未知应用」选择对应应用。</p>
+          <p>返回后确认应用名称和安装来源，若安装器未继续，再点一次安装。完成后可关闭权限。若系统没有该入口、开关不可用或受厂商策略限制，请联系车机厂商。</p>
+        </details>
         <details><summary>下载太慢或中途断网怎么办？</summary><p>官网默认使用 CNB，<a href="index.html#apps">下载页</a>可以切换到 GitHub。桌面 0.7.57 起可在下载进度条旁暂停，点「继续」恢复。应用退出后重新打开原来的更新页，重新核对版本后继续。文件变化、系统清理缓存或服务器不支持续传时需要重新下载。</p></details>
         <details><summary>如何更新桌面和其他工具？</summary><p>在「设置 → 关于桌面 → 更新」检查桌面版本。「设置 → 工具」可以单独更新，也可以更新全部已安装且兼容的工具。从桌面 0.7.58 起，连接云端后桌面和工具都会优先检查云端，稳定版缺包时会改查 CNB 和 GitHub。旧版只显示公共源时，可先从公共源更新或用同签名 APK 覆盖安装。请停车并结束导航后确认安装。开启提醒只会检查版本，不会自动下载。</p></details>
         <details><summary>车机无法联网，能用手机扫码安装吗？</summary><p>在工具页打开「手机扫码下载」，用手机获取完整包，再通过 U 盘传给车机。二维码只包含公开下载地址。如校验失败，请从公开发布页重新获取原包。</p></details>

@@ -17,4 +17,20 @@
 .handbook #result{color:var(--accent)}
 .handbook summary{font-size:17px}
 .more-help{gap:24px;flex-wrap:wrap;padding:26px 0;border-top:1px solid var(--line)}
+.guide-top nav.shortcuts{justify-content:flex-start;flex-wrap:wrap;height:auto;margin-top:16px}
+.guide-top .shortcuts a{border:1px solid #b9ddff47;border-radius:22px;padding:7px 14px;font-weight:500;font-size:14px;background:#0e2244ad}
+.guide-top .shortcuts a:hover,.guide-top .shortcuts a:focus-visible{background:#1b4268}
+.handbook .faq-list{min-width:0;overflow-wrap:anywhere}
+.handbook [id]{scroll-margin-top:20px}
+.handbook details:target summary{color:var(--accent)}
+.handbook ol{color:#c5d4e8;line-height:1.8;padding:0 6% 15px 1.5em;list-style:decimal}
+.handbook ol li{margin-bottom:10px;padding-left:5px}
+.handbook ol li::marker{color:var(--accent);font-weight:600}
+.handbook strong{color:#f3f8ff}
+.triage{border-radius:20px;border:1px solid #92bcf338;background:linear-gradient(120deg,#173459,#0e1d35);padding:24px;margin:8px 0 12px}
+.triage>strong{font-size:19px}
+.handbook .triage p{margin:8px 0 14px;padding:0}
+.triage>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(174px,1fr));gap:6px 16px}
+.triage a{padding:8px 0}
+@media(max-width:480px){.triage{padding:18px}.handbook ol{padding-right:0}.guide-top nav.shortcuts{gap:8px}.guide-top .shortcuts a{padding:7px 10px}.guide-top input{padding-left:14px;font-size:15px}}
 @media(max-width:800px){.handbook{display:block}.guide-top h1{margin-top:14px}.handbook aside nav{flex-direction:row;flex-wrap:wrap;gap:8px;margin-bottom:30px}.handbook aside a{padding:8px 12px;border-radius:12px;background:#162a43;color:#ccddf7;border:0}.handbook .faq-list p{padding-right:0}.more-help{gap:14px}.guide-top{padding-bottom:16px}}
