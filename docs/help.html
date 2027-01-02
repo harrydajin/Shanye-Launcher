@@ -9,7 +9,9 @@
   <link rel="icon" href="site/app.png">
   <link rel="stylesheet" href="site/main.css">
   <link rel="stylesheet" href="site/help.css?v=2">
+  <link rel="stylesheet" href="site/guide.css">
   <script defer src="site/help.js?v=2"></script>
+  <script defer src="site/guide.js"></script>
 </head>
 <body>
   <header class="guide-top"><div class="wrap">
@@ -18,7 +20,7 @@
     <p>从第一次安装，到在车机上用好山野。</p>
     <form role="search" hidden><input aria-label="搜索使用帮助" type="search" autocomplete="off" placeholder="搜索容器、补丁、权限、签名…"><button type="reset">清空</button></form>
     <nav class="shortcuts" aria-label="常见故障">
-      <a href="#container">容器打不开</a><a href="#patch">补丁怎么装</a><a href="#root">没有授权弹窗</a><a href="#signature">签名不符</a>
+      <a href="container.html">容器图文指南 ↗</a><a href="#voice-icon">找不到麦克风</a><a href="#patch">补丁怎么装</a><a href="#root">没有授权弹窗</a><a href="#signature">签名不符</a>
     </nav>
   </div></header>
   <main class="wrap handbook">
@@ -41,16 +43,20 @@
             <li>若正在使用迁移工具，点「检查桌面」或「检查桌面和语音」。只显示「安装」但已有旧版，或仍提示签名不符时，请停止操作，把版本、提示和签名摘要提交到<a href="#feedback">问题反馈</a>。</li>
           </ol>
           <p>换签迁移需要先卸载，会清除对应应用的本地数据。只在确认备份和备用桌面可用后操作，最后再迁移桌面。</p>
+          <a class="guide-shot" href="images/guide/backup.png"><span><img width="1280" height="720" loading="lazy" decoding="async" src="images/guide/backup.png" alt="关于桌面配置页的导出配置入口"></span><small>覆盖或迁移前，先导出配置</small></a>
         </details>
       </section>
       <section id="setup"><h2>第一次使用</h2>
-        <details><summary>怎么设默认桌面、音乐和导航？</summary><p>先试用并确认能切回原厂桌面。在「设置 → 常用 → 首次设置与权限」选择常用应用。旧版可以从车机系统选择默认桌面，在「组件 → 音乐卡片」选播放器。系统禁止更换主屏幕时仍可从应用列表启动山野。</p></details>
+        <details><summary>怎么设默认桌面、音乐和导航？</summary><p>先试用并确认能切回原厂桌面。在「设置 → 常用 → 首次设置与权限」选择常用应用。旧版可以从车机系统选择默认桌面，在「组件 → 音乐卡片」选播放器。系统禁止更换主屏幕时仍可从应用列表启动山野。</p>
+          <a class="guide-shot" href="images/guide/setup.png"><span><img width="1280" height="720" loading="lazy" decoding="async" src="images/guide/setup.png" alt="常用设置中的首次设置与权限"></span><small>首次设置与权限入口</small></a>
+        </details>
         <details><summary>哪些权限可以跳过？是否要登录？</summary><p>可跳过首次引导，基础桌面无需账号。通知使用权用于媒体信息，麦克风用于语音输入，悬浮窗用于灵动岛和语音选点。天气、在线歌词可单独授权。在线 AI 和云端资源按需配置，是否登录由所连接的服务决定。</p></details>
         <details><summary>天气没有定位或城市不对</summary><p>点天气卡片允许联网并检查系统定位。若常用地点没有 GPS 信号，可以手动选择常驻城市。按省名加市名搜索并核对地区，避免同名地点。IP 定位可能落在网络出口所在城市。</p></details>
       </section>
       <section id="container"><h2>应用容器与补丁</h2>
         <div class="triage">
           <strong>先判断卡在哪一步</strong>
+          <p><a href="container.html">查看容器效果、设置步骤与故障截图 →</a></p>
           <p>停车并结束导航，打开「设置 → 组件 → 应用容器」。补丁已经在桌面安装包里，只解决部分车机上应用反复跳回全屏的问题。</p>
           <div><a href="#layout">首页没有容器 →</a><a href="#root">提示需要 Root →</a><a href="#patch">应用跳回全屏 →</a><a href="#touch">黑屏或点不动 →</a></div>
         </div>
@@ -60,6 +66,7 @@
             <li>查看首页是否有「应用容器」。没有时先挪开卡片、留出空间，点「添加元素 → 应用容器」，调好位置和大小后点「完成」。编辑时不显示应用画面。</li>
             <li>进入「设置 → 组件 → 应用容器」，开启容器，点「容器默认应用」选择已安装的地图，再回首页打开。普通应用图标仍可能全屏启动。</li>
           </ol>
+          <a class="guide-shot" href="images/guide/elements.png"><span><img width="1280" height="720" loading="lazy" decoding="async" src="images/guide/elements.png" alt="编辑布局时点添加元素，列表第二项为应用容器"><i aria-hidden="true" style="left:32.5%;top:33.5%;width:35.5%;height:15.6%"></i></span><small>选择「应用容器」</small></a>
         </details>
         <details id="root" data-keywords="授权失败 被拒绝 无法开启 没反应 su 超时"><summary>提示需要 Root，点了没有授权弹窗</summary>
           <p>让桌面先完成设备检测。显示无需 Root 时直接开启，无需下载管理器或补丁。若提示必须授权，请确认车机本身已具备 Root 能力。</p>
@@ -68,6 +75,7 @@
             <li>返回山野，重新检查授权。若提示找不到可用的 su，或系统没有 Root 服务，只装管理器 APK 无法取得 Root。请先咨询车机厂商。</li>
           </ol>
           <p>不授予 Root 也能使用桌面和全屏导航。普通悬浮窗、无障碍和安装应用权限不能替代 Root。<a href="#software">查看软件来源</a></p>
+          <a class="guide-shot" href="images/guide/access.png"><span><img width="1280" height="720" loading="lazy" decoding="async" src="images/guide/access.png" alt="需要 Root 时首页可选授权并启用或全屏导航"></span><small>缺少授权时的首页提示</small></a>
         </details>
         <details id="patch" data-keywords="不会安装 下载补丁 缺模块 PaneHook 系统注入 补丁没生效"><summary>容器里的应用总跳回全屏，补丁怎么装？</summary>
           <p>先换一个应用试试。如果只有某个应用异常，可以在「应用启动方式」里将它设为全屏。<strong>内置的「容器屏补丁」最低要求 Android 10</strong>，还需要已有 Root 授权和兼容的 LSPosed 环境。Android 8、9 可单独检查基础容器。</p>
@@ -77,6 +85,7 @@
             <li><strong>确认模块状态。</strong> 在 LSPosed 的模块列表中核对「容器屏补丁」与「系统框架」作用域。刚做过更改时，停车后按车机说明正常重启，再回原入口复检。</li>
           </ol>
           <p>显示「已安装」或「开关已开启」不代表已加载。显示「补丁已生效」后，再打开原来的应用验证。若仍失败，请看<a href="#activation">补丁状态排查</a>。</p>
+          <a class="guide-shot" href="images/guide/patch.png"><span><img width="1280" height="720" loading="lazy" decoding="async" src="images/guide/patch.png" alt="需要补丁模块弹窗显示安装补丁模块"><i aria-hidden="true" style="left:34.9%;top:48.3%;width:10.7%;height:7.6%"></i></span><small>0.7.58 中的「安装补丁模块」</small></a>
         </details>
         <details id="software" data-keywords="下载地址 软件 缺少管理器 找不到 LSPosed Magisk"><summary>管理器和框架去哪里下载？</summary>
           <p>已装好相关环境的车机无需重复下载。先检查系统通知、应用列表和已有的管理器快捷方式。没有独立图标也可能已经装好。</p>
@@ -90,24 +99,45 @@
         <details id="touch" data-keywords="容器无法使用 无响应 卡住 触摸 不能点 白屏"><summary>容器黑屏、卡住或能看见却点不动</summary>
           <p>先全屏打开同一个应用，完成首次启动、登录和应用自己的权限提示。再回容器测试，换一个应用交叉验证。</p>
           <p>仅一个应用异常时先用全屏模式。所有应用都点不动时，检查桌面权限和车机系统对多窗口、触控转发的支持。补丁无法保证解决触控问题。反馈时请注明全屏测试结果。</p>
+          <a class="guide-shot" href="images/guide/blocked.png"><span><img width="1280" height="720" loading="lazy" decoding="async" src="images/guide/blocked.png" alt="应用未能在容器中启动，红条提示系统未允许启动到容器屏"></span><small>系统拦截启动的示例</small></a>
         </details>
       </section>
       <section id="downloads"><h2>下载与更新</h2>
         <details id="install-permission" data-keywords="安装权限 被禁止 安装器 打不开 补丁"><summary>系统不允许安装未知应用，应该给谁授权？</summary>
           <p>从 U 盘打开 APK 时，允许当前文件管理器安装应用。从山野桌面发起更新或调用系统安装器时，允许山野桌面。按系统弹窗进入设置，或在「系统设置 → 应用 → 特殊应用权限 → 安装未知应用」选择对应应用。</p>
           <p>返回后确认应用名称和安装来源，若安装器未继续，再点一次安装。完成后可关闭权限。若系统没有该入口、开关不可用或受厂商策略限制，请联系车机厂商。</p>
+          <a class="guide-shot" href="images/guide/install.png"><span><img width="1280" height="720" loading="lazy" decoding="async" src="images/guide/install.png" alt="Android 安装未知应用权限页，来源为山野桌面"><i aria-hidden="true" style="left:89.7%;top:31%;width:9.2%;height:10%"></i></span><small>允许来自此来源，系统语言和布局可能不同</small></a>
         </details>
         <details><summary>下载太慢或中途断网怎么办？</summary><p>官网默认使用 CNB，<a href="index.html#apps">下载页</a>可以切换到 GitHub。桌面 0.7.57 起可在下载进度条旁暂停，点「继续」恢复。应用退出后重新打开原来的更新页，重新核对版本后继续。文件变化、系统清理缓存或服务器不支持续传时需要重新下载。</p></details>
-        <details><summary>如何更新桌面和其他工具？</summary><p>在「设置 → 关于桌面 → 更新」检查桌面版本。「设置 → 工具」可以单独更新，也可以更新全部已安装且兼容的工具。从桌面 0.7.58 起，连接云端后桌面和工具都会优先检查云端，稳定版缺包时会改查 CNB 和 GitHub。旧版只显示公共源时，可先从公共源更新或用同签名 APK 覆盖安装。请停车并结束导航后确认安装。开启提醒只会检查版本，不会自动下载。</p></details>
-        <details><summary>车机无法联网，能用手机扫码安装吗？</summary><p>在工具页打开「手机扫码下载」，用手机获取完整包，再通过 U 盘传给车机。二维码只包含公开下载地址。如校验失败，请从公开发布页重新获取原包。</p></details>
+        <details><summary>如何更新桌面和其他工具？</summary><p>在「设置 → 关于桌面 → 更新」检查桌面版本。「设置 → 工具」可以单独更新，也可以更新全部已安装且兼容的工具。从桌面 0.7.58 起，连接云端后桌面和工具都会优先检查云端，稳定版缺包时会改查 CNB 和 GitHub。旧版只显示公共源时，可先从公共源更新或用同签名 APK 覆盖安装。请停车并结束导航后确认安装。开启提醒只会检查版本，不会自动下载。</p>
+          <a class="guide-shot" href="images/guide/updates.png"><span><img width="1280" height="720" loading="lazy" decoding="async" src="images/guide/updates.png" alt="关于桌面中选择更新，查看当前版本"></span><small>检查桌面版本</small></a>
+        </details>
+        <details><summary>车机无法联网，能用手机扫码安装吗？</summary><p>在工具页打开「手机扫码下载」，用手机获取完整包，再通过 U 盘传给车机。二维码只包含公开下载地址。如校验失败，请从公开发布页重新获取原包。</p>
+          <a class="guide-shot" href="images/guide/tools.png"><span><img width="1280" height="720" loading="lazy" decoding="async" src="images/guide/tools.png" alt="工具页面显示手机扫码下载和安装列表"></span><small>停车后打开「手机扫码下载」</small></a>
+        </details>
       </section>
       <section id="tools"><h2>语音与工具</h2>
-        <details><summary>语音包怎么选？为什么无法唤醒？</summary><p>首次安装选一个完整包。架构不确定时选 universal，预留约 600 MB。Voice-update 是复用主模型的轻量升级包。点应用图标启动待命，点顶栏麦克风检查权限与模型状态。待命就绪后说「你好小野」，再说「打开设置」。Sherpa 用于日常识别，Vosk 按需下载。</p></details>
-        <details><summary>灵动岛没有显示，或者没有歌词</summary><p>启动灵动岛并允许显示在其他应用上层。播放音乐后仍无曲目时，检查山野桌面的通知使用权和播放器的媒体通知。在线歌词补全需要单独同意。</p></details>
-        <details><summary>怎么启用内置壁纸「山野 · 栖湖」？</summary><p>安装山野壁纸 0.2.91 或更新版本，打开「启用壁纸」，在系统中确认。升级会保留原有壁纸和幻灯片。想换成栖湖时，在「本地壁纸 → 风景」中点开栖湖并选「使用」。把桌面主题设为自动，开启「日夜调色」，即可看到日间、黄昏与夜间过渡。</p><p>旧车机请搭配桌面 0.7.58 和壁纸 0.2.92 或更新版本。OpenGL ES 2.0 车机会自动进入栖湖兼容动态模式。系统没有动态壁纸确认页时，点「用作桌面背景」即可随桌面切换日夜静态图，点「恢复原背景」撤销。</p></details>
+        <details id="voice-icon" data-keywords="语音助手 麦克风 图标消失 运行诊断 没反应 语音唤醒"><summary>右上角没有麦克风，或说「你好小野」没有反应</summary>
+          <p>先从应用列表打开山野语音并允许麦克风。回到山野桌面，在「设置 → 高级功能 → 插件」检查语音助手是否启用，找不到时点「重新扫描插件」。</p>
+          <p>即使没有图标，也能到「设置 → 高级功能 → 语音助手 → 语音唤醒 → 去设置」，再点「语音首页」查看状态。</p>
+          <a class="guide-shot" href="images/guide/voice-settings.png"><span><img width="1280" height="720" loading="lazy" decoding="async" src="images/guide/voice-settings.png" alt="高级功能的语音助手设置页，语音唤醒一行右侧有去设置"><i aria-hidden="true" style="left:32.5%;top:41%;width:62.7%;height:8.4%"></i></span><small>从这里进入语音设置，无需顶栏图标</small></a>
+          <p>提示「缺少权限」时允许麦克风。「未启动」时点「启动语音助手」。「需恢复」时按提示恢复内置模型。首次安装请用完整包。</p>
+          <p>显示「待命就绪」时，在「唤醒词」核对当前用词，暂停音乐并结束通话后再试。这个状态只表明引擎已就绪。部分旧版桌面可能漏显示图标，能正常唤醒时无需重装语音。仍无法唤醒，请记录「运行诊断」中的唤醒方案和提示，<a href="#feedback">提交反馈</a>。</p>
+        </details>
+        <details><summary>语音包怎么选？为什么无法唤醒？</summary><p>首次安装选一个完整包。架构不确定时选 universal，预留约 600 MB。Voice-update 是复用主模型的轻量升级包。点应用图标启动待命，点顶栏麦克风检查权限与模型状态。待命就绪后说「你好小野」，再说「打开设置」。Sherpa 用于日常识别，Vosk 按需下载。</p>
+          <a class="guide-shot" href="images/guide/wake-status.png"><span><img width="1280" height="720" loading="lazy" decoding="async" src="images/guide/wake-status.png" alt="语音助手中的唤醒词页面，默认你好小野"></span><small>查看当前唤醒词与引擎</small></a>
+        </details>
+        <details><summary>灵动岛没有显示，或者没有歌词</summary><p>启动灵动岛并允许显示在其他应用上层。播放音乐后仍无曲目时，检查山野桌面的通知使用权和播放器的媒体通知。在线歌词补全需要单独同意。</p>
+          <a class="guide-shot" href="images/island.png"><span><img width="1280" height="720" loading="lazy" decoding="async" src="images/island.png" alt="顶部灵动岛实际显示效果"></span><small>灵动岛显示示例</small></a>
+        </details>
+        <details><summary>怎么启用内置壁纸「山野 · 栖湖」？</summary><p>安装山野壁纸 0.2.91 或更新版本，打开「启用壁纸」，在系统中确认。升级会保留原有壁纸和幻灯片。想换成栖湖时，在「本地壁纸 → 风景」中点开栖湖并选「使用」。把桌面主题设为自动，开启「日夜调色」，即可看到日间、黄昏与夜间过渡。</p><p>旧车机请搭配桌面 0.7.58 和壁纸 0.2.92 或更新版本。OpenGL ES 2.0 车机会自动进入栖湖兼容动态模式。系统没有动态壁纸确认页时，点「用作桌面背景」即可随桌面切换日夜静态图，点「恢复原背景」撤销。</p>
+          <a class="guide-shot" href="images/guide/lake.png"><span><img width="1280" height="720" loading="lazy" decoding="async" src="images/guide/lake.png" alt="山野栖湖兼容模式下右下角的启用壁纸"><i aria-hidden="true" style="left:86.2%;top:86.1%;width:12.7%;height:11.2%"></i></span><small>兼容模式下的「启用壁纸」</small></a>
+        </details>
         <details><summary>如何导入壁纸、切换下一张？</summary><p>在山野壁纸的本地页面导入图片、视频或 .mpkg。开启幻灯片并添加多张壁纸后，可以点下一张，或唤醒语音说「换一张壁纸」。云端壁纸库需要自行配置内容服务。</p></details>
         <details><summary>导入壁纸提示没有可用的文件选择器怎么办？</summary><p>更新到山野壁纸 0.2.90 或更高版本，点「＋ 导入」。系统没有选择器时，按提示允许读取，选择下载目录、本机存储或已挂载的 U 盘。不授权也可按「导入目录」中的路径复制文件并刷新。确认预览后再点「使用」。</p></details>
-        <details><summary>车况桥看不到读数</summary><p>需要连接真实的 OBD 适配器。先确认适配器类型，再选蓝牙 LE 或经典蓝牙。安卓 12 起检查附近设备权限，旧版系统检查位置权限。关闭占用适配器的其他应用，读数以车型支持的项目为准。</p></details>
+        <details><summary>车况桥看不到读数</summary><p>需要连接真实的 OBD 适配器。先确认适配器类型，再选蓝牙 LE 或经典蓝牙。安卓 12 起检查附近设备权限，旧版系统检查位置权限。关闭占用适配器的其他应用，读数以车型支持的项目为准。</p>
+          <a class="guide-shot" href="images/vehicle.png"><span><img width="1280" height="720" loading="lazy" decoding="async" src="images/vehicle.png" alt="车况桥示例界面"></span><small>页面演示，实际读数以车辆为准</small></a>
+        </details>
       </section>
       <section id="feedback"><h2>问题反馈</h2>
         <p>说明操作步骤、实际表现和期望结果。桌面 0.7.57 起可到「设置 → 关于桌面 → 本机信息 → 问题反馈」预览并复制脱敏报告。请检查内容后再提交，不要上传完整诊断包、账号、密钥或含位置的截图。</p>

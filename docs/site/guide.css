@@ -1,0 +1,30 @@
+/* Shared by the help center and the container walkthrough. */
+.guide-shot{display:block;max-width:100%;margin:8px 0 20px;cursor:zoom-in;text-decoration:none}
+.guide-shot>span{display:block;position:relative;border-radius:14px;overflow:hidden;background:#102038;box-shadow:0 0 0 1px #a7cfff2e}
+.guide-shot img{display:block;width:100%;height:auto}
+.guide-shot i{position:absolute;pointer-events:none;box-shadow:0 0 0 2px #1371f7,0 0 0 4px #ffffffc9;border-radius:5px}
+.guide-shot small{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:9px;color:#acbfd6;font-size:13px;font-weight:400}
+.guide-shot small:after{content:"放大 ↗";white-space:nowrap;color:#8fc7ff}
+.guide-shot:hover>span{box-shadow:0 0 0 2px var(--accent)}
+.handbook .guide-shot,.reading details .guide-shot{max-width:610px}
+.handbook .triage .guide-shot{margin:12px 0 0;padding:0;max-width:100%}
+.handbook .triage .guide-shot small{color:#d5e7ff}
+.shot-dialog{position:fixed;inset:0;margin:auto;width:min(96vw,1320px);max-width:none;max-height:96vh;max-height:96dvh;padding:12px;border-radius:16px}
+.shot-dialog .guide-shot{margin:0;cursor:auto;max-width:none}
+.shot-dialog section{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 10px}
+.shot-dialog strong{font-size:15px;line-height:1.5;font-weight:500;margin-right:auto}
+.shot-dialog button,.shot-dialog a{white-space:nowrap;padding:8px 11px;background:#243951;border-radius:10px;font-size:14px}
+.shot-dialog .shot-body{max-height:calc(96vh - 90px);max-height:calc(96dvh - 90px);overflow:auto;overscroll-behavior:contain}
+.shot-dialog .shot-body img{cursor:zoom-in}
+.shot-dialog .shot-body.zoomed .guide-shot{width:1280px}
+.shot-dialog .shot-body.zoomed img{cursor:zoom-out}
+.shot-dialog .shot-body .guide-shot{padding:3px}
+@media(max-width:600px){
+  .shot-dialog{padding:9px}
+  .shot-dialog section{flex-wrap:wrap}
+  .shot-dialog strong{width:100%;font-size:14px}
+  .shot-dialog button,.shot-dialog a{padding:9px 14px}
+  .shot-dialog .shot-body{max-height:65vh;max-height:65dvh}
+  .guide-shot small{font-size:12px}
+}
+@media(prefers-reduced-motion:reduce){:root{scroll-behavior:auto}}

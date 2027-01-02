@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#09172a">
+  <meta name="referrer" content="no-referrer">
+  <meta name="description" content="看山野桌面应用容器与全屏的区别，跟着截图添加地图、检查授权和安装可选补丁，排查跳回全屏、黑屏和触摸失灵。">
+  <title>应用容器使用与排查指南 · 山野桌面</title>
+  <link rel="icon" href="site/app.png">
+  <link rel="stylesheet" href="site/main.css">
+  <link rel="stylesheet" href="site/guide.css">
+  <link rel="stylesheet" href="site/container.css">
+  <script defer src="site/guide.js"></script>
+</head>
+<body class="pane-page" id="top">
+  <a class="skip" href="#diagnose">跳到问题排查</a>
+  <header class="wrap pane-bar">
+    <a href="index.html"><img width="34" height="34" src="site/app.png" alt="">山野桌面</a>
+    <nav aria-label="网站导航"><a href="help.html">帮助中心</a><a href="index.html#apps">下载桌面 ↗</a></nav>
+  </header>
+  <main>
+    <section class="wrap intro" aria-labelledby="title">
+      <div>
+        <p class="eyebrow">山野使用指南</p>
+        <h1 id="title">应用容器</h1>
+        <p class="lead">把地图放进桌面的一块区域。看路线时，时钟、音乐和快捷入口也能留在眼前。</p>
+        <div class="jumps"><a href="#layout">跟图设置 ↓</a><a href="#diagnose">遇到问题</a></div>
+        <p class="note">请停车并结束导航后再设置。能正常显示和操作时，就不用装补丁。</p>
+      </div>
+      <figure class="compare">
+        <div class="screen" id="screen" data-mode="pane" role="img" aria-label="容器布局示意，左侧时钟、右侧示例路线，下方保留桌面卡片">
+          <img src="images/guide/home.png" width="1280" height="720" fetchpriority="high" alt="">
+          <img src="images/guide/route.png" width="1280" height="720" fetchpriority="high" alt="">
+        </div>
+        <div class="switch" role="group" aria-label="切换显示方式" hidden>
+          <button type="button" data-mode="pane" aria-controls="screen" aria-pressed="true">容器内</button>
+          <button type="button" data-mode="full" aria-controls="screen" aria-pressed="false">全屏</button>
+          <button type="button" data-mode="home" aria-controls="screen" aria-pressed="false">原桌面</button>
+        </div>
+        <figcaption>布局演示 · 桌面截图搭配虚构路线，实际画面取决于地图应用和车机。</figcaption>
+      </figure>
+    </section>
+    <nav class="wrap topics" aria-label="按现象查找">
+      <a href="#layout"><span>首页找不到容器</span>添加位置 ↘</a>
+      <a href="#root"><span>显示「需 Root」</span>检查权限 ↘</a>
+      <a href="#patch"><span>反复跳回全屏</span>判断是否需要补丁 ↘</a>
+      <a href="#touch"><span>黑屏、点不动</span>对照排查 ↘</a>
+    </nav>
+    <div class="wrap chapters">
+      <aside>
+        <nav aria-label="本页目录">
+          <a href="#top">显示效果</a><a href="#layout">添加并开启</a><a href="#root">授权与替代方案</a>
+          <a href="#patch">安装可选补丁</a><a href="#software">软件下载</a><a href="#diagnose">问题排查</a><a href="#feedback">反馈问题</a>
+        </nav>
+      </aside>
+      <div class="reading">
+        <section id="layout">
+          <h2><span>01</span> 把应用放到首页</h2>
+          <p>先看看首页有没有「应用容器」。如果已经看到「授权并启用」或「设置容器」，位置就留好了，直接做第 3 步。</p>
+          <p class="fine">操作截图来自 Android 11 模拟器上的山野桌面 0.7.58。点图可以放大，蓝框标出要找的位置。</p>
+          <div class="pairs">
+            <div>
+              <h3>1　进入布局编辑</h3>
+              <p>打开「设置 → 桌面 → 布局」，点下方的「编辑页面布局」。也可以在首页双指捏合。</p>
+              <a class="guide-shot" href="images/guide/layout.png"><span><img width="1280" height="720" loading="lazy" decoding="async" src="images/guide/layout.png" alt="桌面设置的布局页，下方有编辑页面布局"><i aria-hidden="true" style="left:32.5%;top:69%;width:62.5%;height:10%"></i></span><small>布局页下方的编辑入口</small></a>
+            </div>
+            <div>
+              <h3>2　添加应用容器</h3>
+              <p>点底部「添加元素」，选「应用容器」。留出空间，调好位置、大小，再点「完成」。</p>
+              <a class="guide-shot" href="images/guide/elements.png"><span><img width="1280" height="720" loading="lazy" decoding="async" src="images/guide/elements.png" alt="添加列表第二行是应用容器，右侧有加号"><i aria-hidden="true" style="left:32.5%;top:33.5%;width:35.5%;height:15.6%"></i></span><small>点「应用容器」右边的加号</small></a>
+            </div>
+            <div>
+              <h3>3　检查能否开启</h3>
+              <p>到「设置 → 组件 → 应用容器」看第一行。能直接开启就打开。若显示「需 Root」，先看<a href="#root">授权说明</a>。</p>
+              <a class="guide-shot" href="images/guide/settings.png"><span><img width="1280" height="720" loading="lazy" decoding="async" src="images/guide/settings.png" alt="应用容器设置第一行显示需 Root，第二行显示缺模块"><i aria-hidden="true" style="left:32.5%;top:19%;width:62.5%;height:9.7%"></i></span><small>先看第一行，暂时不用管「缺模块」</small></a>
+            </div>
+            <div>
+              <h3>4　选择要显示的应用</h3>
+              <p>点「容器默认应用」，选已安装的地图，或选「跟导航应用走」。回首页验证，普通应用图标可能按全屏方式打开。</p>
+              <a class="guide-shot" href="images/guide/choose.png"><span><img width="1280" height="720" loading="lazy" decoding="async" src="images/guide/choose.png" alt="容器默认应用选择窗口，显示跟导航应用走和已安装应用"></span><small>选择列表以车机安装的应用为准</small></a>
+            </div>
+          </div>
+          <div class="callout"><strong>怎样算设置成功？</strong>退出编辑后，首页能看到地图和桌面卡片。试着拖动地图，再切换页面回到首页，确认地图仍能显示和操作。只看到一个框时，先核对默认应用与授权。</div>
+        </section>
+        <section id="root">
+          <h2><span>02</span> 看到「需 Root」怎么办</h2>
+          <p>不同车机允许的操作不同。系统允许应用在容器内启动和接收触控时，可以直接使用。提示「需 Root」时，这台车机还需要系统级授权。</p>
+          <div class="pairs">
+            <div><a class="guide-shot" href="images/guide/access.png"><span><img width="1280" height="720" loading="lazy" decoding="async" src="images/guide/access.png" alt="首页应用容器显示需要 Root，可选授权并启用或全屏导航"><i aria-hidden="true" style="left:22.7%;top:53.3%;width:19.9%;height:8.3%"></i></span><small>没有 Root 时可以点「全屏导航」</small></a></div>
+            <div><a class="guide-shot" href="images/guide/root.png"><span><img width="1280" height="720" loading="lazy" decoding="async" src="images/guide/root.png" alt="关于 Root 权限的说明弹窗，底部可以暂不开启或获取 Root 权限"></span><small>确认你信任山野桌面，再决定是否授权</small></a></div>
+          </div>
+          <ul>
+            <li><strong>车机已有 Root</strong>　点「授权并启用」，阅读权限说明后，在已安装的授权管理器中允许山野桌面。返回桌面重新检查。</li>
+            <li><strong>没有弹窗</strong>　已有 Magisk 时，到「超级用户」看山野桌面是否被拒绝。找不到可用的 su 或没有 Root 服务时，请向车机厂商确认支持情况。</li>
+            <li><strong>不具备或不想授予 Root</strong>　选「全屏导航」即可继续使用。安装补丁、悬浮窗权限、无障碍和安装应用权限都不能代替 Root。</li>
+          </ul>
+          <details>
+            <summary>我看到的是「基础设置」「可选补丁」</summary>
+            <p>这是新版向导。先按「基础设置」的提示完成布局和能力检查。从其他应用返回后，等它重新检测。看到「容器已开启」就回首页验证。</p>
+            <a class="guide-shot" href="images/guide/wizard.png"><span><img width="1280" height="720" loading="lazy" decoding="async" src="images/guide/wizard.png" alt="新版向导基础设置页显示当前系统需要 Root 授权，可打开管理器或重新检测"></span><small>新版向导预览 · 0.7.58 仍使用上面的入口</small></a>
+          </details>
+        </section>
+        <section id="patch">
+          <h2><span>03</span> 反复跳回全屏才考虑补丁</h2>
+          <p>先检查「应用启动方式」，确认这个应用没有被指定为全屏。用另一个应用试一下。如果只有一个应用受影响，优先把它设为全屏，其他应用继续用容器。</p>
+          <div class="callout"><strong>先看适用条件</strong>内置补丁需要 Android 10 或以上、已有 Root 授权和兼容的 LSPosed 框架。Android 8、9 可检查基础容器，不能安装这款补丁。系统已支持标准容器时可跳过。</div>
+          <div class="pairs">
+            <div>
+              <h3>1　找到内置补丁</h3>
+              <p>在「设置 → 组件 → 应用容器」点「容器系统注入」。开关关闭时先开启，再查看「缺模块」，点「安装补丁模块」。</p>
+              <a class="guide-shot" href="images/guide/patch.png"><span><img width="1280" height="720" loading="lazy" decoding="async" src="images/guide/patch.png" alt="需要补丁模块弹窗，上方按钮为安装补丁模块"><i aria-hidden="true" style="left:34.9%;top:48.3%;width:10.7%;height:7.6%"></i></span><small>0.7.58 的补丁已经随桌面提供</small></a>
+            </div>
+            <div>
+              <h3>2　确认安装来源</h3>
+              <p>新版向导选「可选补丁 → 安装内置补丁」。如果系统提示安装权限，核对来源是山野桌面，再允许这次安装，返回确认。</p>
+              <a class="guide-shot" href="images/guide/install.png"><span><img width="1280" height="720" loading="lazy" decoding="async" src="images/guide/install.png" alt="Android 系统安装未知应用页面，显示山野桌面和允许此来源的开关"><i aria-hidden="true" style="left:89.7%;top:31%;width:9.2%;height:10%"></i></span><small>Allow from this source 即「允许来自此来源」</small></a>
+            </div>
+          </div>
+          <h3>3　确认模块加载</h3>
+          <p>打开已有的 LSPosed 管理器，在「模块」中核对「容器屏补丁」已启用，作用域为「系统框架」。刚修改过时，按车机说明正常重启。熄屏休眠可能不会重新加载模块。</p>
+          <h3>4　回首页重试</h3>
+          <p>回到原入口复检，确认补丁已生效，再打开刚才跳出的应用。安装权限用完可以收回。仍然有问题时，先看<a href="#activation">补丁状态怎么判断</a>，不用反复安装。</p>
+          <div id="software">
+            <h3>需要下载什么？</h3>
+            <p>容器和补丁都包含在山野桌面中。已装管理器可从车机应用列表、快捷方式或通知进入。以下链接用于核对来源和兼容性。</p>
+            <div class="sources">
+              <a href="index.html#apps">山野桌面 <span>下载桌面 APK，含内置补丁</span></a>
+              <a href="https://github.com/topjohnwu/Magisk/releases" target="_blank" rel="noopener noreferrer">Magisk ↗<span>管理已有 Root 授权</span></a>
+              <a href="https://github.com/LSPosed/LSPosed/releases" target="_blank" rel="noopener noreferrer">LSPosed ↗<span>核对框架版本和适用条件</span></a>
+            </div>
+            <p class="fine">只装管理器 APK 无法取得 Root。系统框架涉及车机兼容性，请先查看厂商说明，避免安装来历不明的补丁或刷机包。</p>
+          </div>
+        </section>
+        <section id="diagnose">
+          <h2><span>04</span> 对着屏幕查问题</h2>
+          <p>先全屏打开同一个应用，再换一个应用放进容器。这样可以判断是单个应用的兼容问题，还是整个容器都不可用。</p>
+          <details id="missing">
+            <summary>编辑时看不到地图，或没有「添加元素」</summary>
+            <p>编辑状态只调整布局。先确认正在编辑首页，给容器腾出位置，再点底部「添加元素」。完成后退出编辑，按<a href="#layout">第 3、4 步</a>检查开关和默认应用。</p>
+            <a class="guide-shot" href="images/guide/edit.png"><span><img width="1280" height="720" loading="lazy" decoding="async" src="images/guide/edit.png" alt="首页布局编辑状态，底部有添加元素和完成"><i aria-hidden="true" style="left:40.5%;top:82%;width:8.7%;height:7.8%"></i></span><small>底部工具栏里的「添加元素」</small></a>
+          </details>
+          <details id="blocked">
+            <summary>提示「系统未允许启动到容器屏」或「虚拟屏创建失败」</summary>
+            <p>系统可能允许画出容器区域，却限制创建虚拟屏或把应用放进去。先<a href="#root">核对授权</a>，再试另一个应用。所有应用都失败时，请保留全屏方式并确认车机系统支持情况。</p>
+            <a class="guide-shot" href="images/guide/blocked.png"><span><img width="1280" height="720" loading="lazy" decoding="async" src="images/guide/blocked.png" alt="桌面右上方有黑色容器，红色提示系统未允许启动到容器屏"></span><small>Android 11 模拟器复现的启动受限提示</small></a>
+          </details>
+          <details id="touch">
+            <summary>黑屏、白屏、显示「已退出」，或者能看却点不动</summary>
+            <p>先全屏完成应用的首次启动、登录和权限提示。全屏也异常时先排查应用本身。全屏正常时，回容器点「重新打开」并测试拖动。</p>
+            <p>只有一个应用异常，可在「应用启动方式」中为它选全屏。所有应用都点不动时，检查车机是否允许触控转发。兼容补丁主要处理跳回全屏，无法保证修复触摸问题。</p>
+          </details>
+          <details id="fullscreen">
+            <summary>点图标总是全屏，需要补丁吗？</summary>
+            <p>先从首页容器打开默认应用，看它能不能留在原位。仅从图标打开时全屏，请检查「应用启动方式」。从容器打开也会反复跳出时，再看<a href="#patch">补丁适用条件</a>。</p>
+          </details>
+          <details id="installer">
+            <summary>安装器没出现、安装开关是灰色的</summary>
+            <p>如果提示权限受限，到系统「应用 → 特殊应用权限 → 安装未知应用」选择本次安装来源。允许后返回重试。老版本没有调起安装器时，先核对桌面版本、Root 授权和补丁状态。</p>
+            <p>开关被厂商锁定或系统缺少安装器时，请联系车机厂商。<a href="help.html#install-permission">查看安装权限示例 →</a></p>
+          </details>
+          <details id="activation">
+            <summary>一直「缺模块」或已安装但没生效</summary>
+            <p>系统应用列表查不到「容器屏补丁」时，先确认安装完成。查得到时，检查有无停用，核对补丁开关、框架模块和作用域，再正常重启一次。</p>
+            <p>「已安装」仅表示系统里有这个包。若重启后仍未确认加载，请记录提示反馈。原来可用时可以关闭补丁开关，恢复原来的启动方式。</p>
+          </details>
+          <details id="signature">
+            <summary>提示签名不符，已保护现有应用</summary>
+            <p>先确认冲突的是桌面还是补丁，保留现有应用并核对安装来源。不要强行覆盖或直接卸载当前桌面。<a href="help.html#signature">查看备份和签名冲突说明 →</a></p>
+          </details>
+        </section>
+        <section id="feedback">
+          <h2>仍未解决？</h2>
+          <p>请写下车机型号、Android 和桌面版本、出问题的应用、全屏测试结果，以及容器和补丁的状态。附一张出错时的截图，先遮住住址、车牌和账号。</p>
+          <p>「设置 → 关于桌面 → 本机信息 → 问题反馈」可以预览脱敏报告。检查后再提交，避免上传完整日志。</p>
+          <div class="jumps"><a href="https://github.com/harrydajin/Shanye-Launcher/issues">反馈问题 ↗</a><a href="help.html">帮助中心</a></div>
+        </section>
+      </div>
+    </div>
+  </main>
+  <footer><div class="wrap"><a href="index.html">山野桌面</a><a href="#top">回到顶部 ↑</a></div></footer>
+</body>
+</html>
